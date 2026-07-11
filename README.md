@@ -26,9 +26,9 @@ Out of scope for v1: mobile apps, server rendering, energy-adaptive cutting, tra
 ## Tech stack
 
 - Vite + React + TypeScript, single-page app.
-- WebAudio API (OfflineAudioContext) for decoding and beat analysis.
-- Canvas 2D for the live preview renderer.
-- WebCodecs + muxer (with ffmpeg.wasm as fallback) for mp4 export.
+- essentia.js (WASM, in a worker) for beat detection, with web-audio-beat-detector as the constant-grid fallback.
+- Canvas 2D for the live preview renderer, synced to an audio element.
+- WebCodecs via Mediabunny (H.264 + AAC mp4) for export, in a worker with OffscreenCanvas.
 
 See the first issue in this repo for the full PRD and technical plan.
 
