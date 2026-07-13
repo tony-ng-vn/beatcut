@@ -1,0 +1,116 @@
+.app {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.app-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.app-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.app-tagline {
+  margin: 0;
+  color: #8d8d9a;
+  font-size: 15px;
+}
+
+/* Empty state: the drop zone is the hero. */
+.app-hero {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+}
+
+.app-hero .dropzone {
+  width: 100%;
+  max-width: 640px;
+}
+
+/* Populated: preview dominates the left, controls stack on the right. */
+.app-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 24px;
+  align-items: start;
+}
+
+.app-preview {
+  position: sticky;
+  top: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 70vh;
+  max-height: calc(100vh - 48px);
+  background: #17171e;
+  border: 1px solid #2a2a34;
+  border-radius: 12px;
+  padding: 16px;
+  overflow: hidden;
+}
+
+.app-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.preview-message {
+  text-align: center;
+  color: #8d8d9a;
+  padding: 24px;
+}
+
+.preview-message-title {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #f2f2f6;
+}
+
+.preview-message-body {
+  margin: 0;
+  font-size: 14px;
+}
+
+.app-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+
+.app-note-warn {
+  color: #ff5c7c;
+  background: rgba(255, 92, 124, 0.14);
+}
+
+@media (max-width: 860px) {
+  .app-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-preview {
+    position: static;
+    min-height: 50vh;
+    max-height: none;
+  }
+}
