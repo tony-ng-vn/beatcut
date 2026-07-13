@@ -84,6 +84,23 @@ describe('buildCutPlan cadence mapping', () => {
     }
   })
 
+  it('surfaces the first downbeat as a cut when it is not at local 0', () => {
+    // downbeatPhase=2 -> downbeats at index 2,6,10,14 -> local 1.0,3.0,5.0,7.0.
+    // The first downbeat at 1.0 must become its own cut, not be swallowed into a
+    // double-length opening segment.
+    const beats = makeBeats(0.5, 17, 2)
+    const plan = buildCutPlan(baseInput({ beats, cutSpeed: 'chill', trimStart: 0, trimEnd: 8 }))
+    assertWellFormed(plan, 8)
+    expect(plan.segments[0].end).toBeCloseTo(1.0 - CUT_EARLY_S, 6)
+    // opening segment is under a full bar (2s), not a swallowed two-bar span
+    expect(plan.segments[0].end - plan.segments[0].start).toBeLessThan(2)
+    const downbeats = new Set(selectedLocalTimes(beats, 'chill', 0, 8))
+    for (let i = 1; i < plan.segments.length; i++) {
+      const beatTime = plan.segments[i].start + CUT_EARLY_S
+      expect([...downbeats].some((d) => Math.abs(d - beatTime) < 1e-6)).toBe(true)
+    }
+  })
+
   it('normal aligns interior cuts to downbeats or beat 3', () => {
     const beats = makeBeats(0.5, 17, 0)
     const plan = buildCutPlan(baseInput({ beats, cutSpeed: 'normal' }))

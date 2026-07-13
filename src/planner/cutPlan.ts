@@ -47,14 +47,16 @@ function allWindowBeats(input: CutPlanInput): number[] {
   return beats.beats.filter((t) => t >= trimStart && t <= trimEnd).map((t) => t - trimStart)
 }
 
-// Turn cut beats into contiguous boundaries [0, ..., duration]. The first beat
-// snaps to 0 (its own cut is dropped, never extrapolated behind); interior cuts
-// carry the early-beat offset. The min-segment gate also keeps boundaries
-// strictly ascending and drops slivers against both 0 and duration.
+// Turn cut beats into contiguous boundaries [0, ..., duration]. Segment 0 always
+// starts at 0; a first cut sitting at local 0 folds into that start, but a first
+// cut later in the window (downbeatPhase > 0, or trimStart between beats) becomes
+// a real boundary so its downbeat is not swallowed. Interior cuts carry the
+// early-beat offset. The min-segment gate keeps boundaries strictly ascending
+// and drops slivers against both 0 and duration.
 function boundariesFromCuts(cutBeats: number[], duration: number): number[] {
   const boundaries = [0]
   let prev = 0
-  for (let k = 1; k < cutBeats.length; k++) {
+  for (let k = 0; k < cutBeats.length; k++) {
     const c = cutBeats[k] - CUT_EARLY_S
     if (c - prev >= MIN_SEGMENT_S && duration - c >= MIN_SEGMENT_S) {
       boundaries.push(c)
