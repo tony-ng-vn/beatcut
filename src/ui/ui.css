@@ -1,0 +1,424 @@
+/* beatcut ui kit - dark, minimal, music-tool aesthetic */
+
+:root {
+  --bc-bg: #0e0e12;
+  --bc-bg-raised: #17171e;
+  --bc-bg-raised-2: #1e1e27;
+  --bc-border: #2a2a34;
+  --bc-border-strong: #38384a;
+  --bc-text: #f2f2f6;
+  --bc-text-dim: #8d8d9a;
+  --bc-accent: #7c5cff;
+  --bc-accent-hover: #9277ff;
+  --bc-accent-soft: rgba(124, 92, 255, 0.16);
+  --bc-danger: #ff5c7c;
+  --bc-danger-soft: rgba(255, 92, 124, 0.14);
+  --bc-radius: 10px;
+  --bc-font: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --bc-transition: 140ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --bc-transition: 0ms;
+  }
+}
+
+.dropzone,
+.photo-strip,
+.speed-slider,
+.waveform-trim,
+.export-panel {
+  font-family: var(--bc-font);
+  color: var(--bc-text);
+  box-sizing: border-box;
+}
+
+.dropzone *,
+.photo-strip *,
+.speed-slider *,
+.waveform-trim *,
+.export-panel * {
+  box-sizing: border-box;
+}
+
+/* focus ring, consistent everywhere a component takes focus */
+.dropzone:focus-visible,
+.photo-thumb:focus-visible,
+.speed-slider-option:focus-visible,
+.waveform-trim-handle:focus-visible,
+.export-panel-button:focus-visible,
+.export-panel-download:focus-visible,
+.photo-thumb-remove:focus-visible {
+  outline: 2px solid var(--bc-accent);
+  outline-offset: 2px;
+}
+
+/* ---------- DropZone ---------- */
+
+.dropzone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--bc-border-strong);
+  border-radius: var(--bc-radius);
+  background: var(--bc-bg-raised);
+  cursor: pointer;
+  transition: border-color var(--bc-transition), background var(--bc-transition);
+}
+
+.dropzone-hero {
+  min-height: 220px;
+  padding: 32px;
+}
+
+.dropzone-compact {
+  min-height: 64px;
+  padding: 12px 16px;
+}
+
+.dropzone:hover {
+  border-color: var(--bc-accent);
+}
+
+.dropzone-dragging {
+  border-color: var(--bc-accent);
+  border-style: solid;
+  background: var(--bc-accent-soft);
+}
+
+.dropzone-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dropzone-hero-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.dropzone-compact-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--bc-text-dim);
+}
+
+.dropzone-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bc-accent-soft);
+  color: var(--bc-accent);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.dropzone-icon-lg {
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+}
+
+.dropzone-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dropzone-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--bc-text-dim);
+}
+
+/* ---------- PhotoStrip ---------- */
+
+.photo-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 6px 2px;
+}
+
+.photo-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 84px;
+  height: 84px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--bc-border);
+  background: var(--bc-bg-raised);
+  cursor: grab;
+  transition: border-color var(--bc-transition), opacity var(--bc-transition);
+}
+
+.photo-thumb-dragging {
+  opacity: 0.4;
+  cursor: grabbing;
+}
+
+.photo-thumb-drop-before::before,
+.photo-thumb-drop-after::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--bc-accent);
+  z-index: 2;
+}
+
+.photo-thumb-drop-before::before {
+  left: -6px;
+}
+
+.photo-thumb-drop-after::after {
+  right: -6px;
+}
+
+.photo-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.photo-thumb-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(14, 14, 18, 0.8);
+  color: var(--bc-text);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--bc-transition), background var(--bc-transition);
+}
+
+.photo-thumb:hover .photo-thumb-remove,
+.photo-thumb:focus-within .photo-thumb-remove,
+.photo-thumb-remove:focus-visible {
+  opacity: 1;
+}
+
+.photo-thumb-remove:hover {
+  background: var(--bc-danger);
+}
+
+/* ---------- SpeedSlider ---------- */
+
+.speed-slider {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bc-bg-raised);
+  border: 1px solid var(--bc-border);
+  gap: 2px;
+}
+
+.speed-slider-option {
+  border: none;
+  background: transparent;
+  color: var(--bc-text-dim);
+  font-family: var(--bc-font);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 18px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background var(--bc-transition), color var(--bc-transition);
+}
+
+.speed-slider-option:hover {
+  color: var(--bc-text);
+}
+
+.speed-slider-option-selected {
+  background: var(--bc-accent);
+  color: #fff;
+}
+
+.speed-slider-option-selected:hover {
+  color: #fff;
+}
+
+/* ---------- WaveformTrim ---------- */
+
+.waveform-trim {
+  width: 100%;
+}
+
+.waveform-trim-track {
+  position: relative;
+  width: 100%;
+  height: 96px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bc-bg-raised);
+  border: 1px solid var(--bc-border);
+  touch-action: none;
+}
+
+.waveform-trim-canvas {
+  display: block;
+}
+
+.waveform-trim-dim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.waveform-trim-dim-left {
+  left: 0;
+}
+
+.waveform-trim-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  margin-left: -6px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.waveform-trim-handle::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 2px;
+  background: var(--bc-accent);
+}
+
+.waveform-trim-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  border-radius: 4px;
+  background: var(--bc-accent);
+}
+
+.waveform-trim-handle:hover::after,
+.waveform-trim-handle:focus-visible::after {
+  background: var(--bc-accent-hover);
+}
+
+.waveform-trim-labels {
+  position: relative;
+  height: 18px;
+  margin-top: 4px;
+}
+
+.waveform-trim-label {
+  position: absolute;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--bc-text-dim);
+  white-space: nowrap;
+}
+
+/* ---------- ExportPanel ---------- */
+
+.export-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.export-panel-button {
+  border: none;
+  border-radius: var(--bc-radius);
+  background: var(--bc-accent);
+  color: #fff;
+  font-family: var(--bc-font);
+  font-size: 15px;
+  font-weight: 600;
+  padding: 12px 28px;
+  cursor: pointer;
+  transition: background var(--bc-transition), opacity var(--bc-transition);
+}
+
+.export-panel-button:hover:not(:disabled) {
+  background: var(--bc-accent-hover);
+}
+
+.export-panel-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.export-panel-progress {
+  position: relative;
+  width: 100%;
+  min-width: 220px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--bc-bg-raised-2);
+  border: 1px solid var(--bc-border);
+  overflow: hidden;
+}
+
+.export-panel-progress-fill {
+  height: 100%;
+  background: var(--bc-accent);
+  transition: width var(--bc-transition);
+}
+
+.export-panel-progress-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bc-text);
+}
+
+.export-panel-download {
+  color: var(--bc-accent);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.export-panel-download:hover {
+  text-decoration: underline;
+}
+
+.export-panel-error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--bc-danger-soft);
+  color: var(--bc-danger);
+  font-size: 13px;
+}
