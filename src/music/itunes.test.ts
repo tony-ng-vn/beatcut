@@ -54,4 +54,9 @@ describe('mapItunesResults', () => {
     expect(mapItunesResults({})).toEqual([])
     expect(mapItunesResults({ results: 'nope' })).toEqual([])
   })
+
+  it('skips null and primitive entries instead of throwing on the whole batch', () => {
+    const songs = mapItunesResults({ results: [null, 42, 'junk', raw()] })
+    expect(songs.map((s) => s.trackId)).toEqual([42])
+  })
 })

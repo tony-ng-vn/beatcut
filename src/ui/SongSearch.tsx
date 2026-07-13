@@ -69,11 +69,13 @@ export function SongSearch({ onSelect }: SongSearchProps) {
       setAuditioningId(null)
       return
     }
+    // Mark current immediately and guard the async play() outcome, or a slow
+    // older click can clobber the state of a newer preview.
+    setAuditioningId(song.trackId)
     el.src = song.previewUrl
-    void el.play().then(
-      () => setAuditioningId(song.trackId),
-      () => setAuditioningId(null),
-    )
+    void el.play().catch(() => {
+      setAuditioningId((cur) => (cur === song.trackId ? null : cur))
+    })
   }
 
   function select(song: SongResult) {

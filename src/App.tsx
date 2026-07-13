@@ -67,7 +67,7 @@ export default function App() {
           <button
             type="button"
             className="make-button"
-            disabled={p.photos.length === 0 || canExport === false}
+            disabled={p.photos.length === 0 || canExport !== true}
             onClick={() => void p.makeVideo()}
           >
             Make my video

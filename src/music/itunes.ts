@@ -19,6 +19,7 @@ export function mapItunesResults(payload: unknown): SongResult[] {
   if (!Array.isArray(results)) return []
   const songs: SongResult[] = []
   for (const r of results) {
+    if (typeof r !== 'object' || r === null) continue
     const item = r as Record<string, unknown>
     const trackId = item.trackId
     const trackName = item.trackName

@@ -375,6 +375,13 @@
   opacity: 1;
 }
 
+/* No hover on touch screens; the preview affordance must stay visible. */
+@media (hover: none) {
+  .song-audition-glyph {
+    opacity: 1;
+  }
+}
+
 .song-meta {
   display: flex;
   flex-direction: column;

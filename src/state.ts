@@ -66,9 +66,11 @@ export function useProjectState() {
   // Preview fetch + beat analysis starts the moment a song is chosen and runs while
   // the user picks photos; makeVideo awaits it. Keyed by trackId to drop stale prep
   // when the user changes song mid-flight.
-  const prepRef = useRef<{ trackId: number; promise: Promise<Prep> } | null>(null)
+  const prepRef = useRef<{ song: SongResult; promise: Promise<Prep> } | null>(null)
   // Guards a stale make (superseded by a tweak re-make) from committing its result.
   const makeRunRef = useRef(0)
+  // Cancels the in-flight export when its run is superseded or abandoned.
+  const exportAbortRef = useRef<AbortController | null>(null)
   // Mirrors for values makeVideo must read fresh inside async flows.
   const photosRef = useRef<PhotoItem[]>([])
   const cutSpeedRef = useRef<CutSpeed>('normal')
@@ -80,21 +82,27 @@ export function useProjectState() {
     setPhotos(next)
   }, [])
 
-  const selectSong = useCallback((s: SongResult) => {
-    setSong(s)
-    setStep('photos')
-    prepRef.current = {
-      trackId: s.trackId,
+  const startPrep = useCallback((s: SongResult) => {
+    const entry = {
+      song: s,
       promise: (async () => {
         const audio = await fetchPreviewAudio(s.previewUrl)
         const beats = await analyzeBeats(audio)
         return { audio, beats }
       })(),
     }
+    prepRef.current = entry
     // A rejected prep must not surface as an unhandled rejection while the user is
     // still picking photos; makeVideo re-awaits it and reports the error there.
-    void prepRef.current.promise.catch(() => {})
+    void entry.promise.catch(() => {})
+    return entry
   }, [])
+
+  const selectSong = useCallback((s: SongResult) => {
+    setSong(s)
+    setStep('photos')
+    startPrep(s)
+  }, [startPrep])
 
   const changeSong = useCallback(() => {
     setStep('song')
@@ -138,11 +146,27 @@ export function useProjectState() {
     const prep = prepRef.current
     if (!prep || photosRef.current.length === 0) return
     const run = ++makeRunRef.current
+    exportAbortRef.current?.abort() // stop a superseded encode instead of letting it run out
     setStep('making')
     setMaking({ stage: 'listening', progress: 0, error: null })
+
+    let audio: AudioBuffer
+    let beats: Prep['beats']
     try {
-      const { audio, beats } = await prep.promise
+      ;({ audio, beats } = await prep.promise)
+    } catch (err) {
       if (makeRunRef.current !== run) return
+      // A failed prep is poisoned forever if kept; refresh it so Retry gets a real attempt.
+      startPrep(prep.song)
+      setMaking((prev) => ({
+        ...prev,
+        error: err instanceof Error ? err.message : String(err),
+      }))
+      return
+    }
+    if (makeRunRef.current !== run) return
+
+    try {
       setMaking({ stage: 'cutting', progress: 0, error: null })
       const currentPhotos = photosRef.current
       const plan = buildCutPlan({
@@ -153,12 +177,15 @@ export function useProjectState() {
         trimEnd: audio.duration,
         seed: CUT_PLAN_SEED,
       })
+      const abort = new AbortController()
+      exportAbortRef.current = abort
       const blob = await exportVideo({
         plan,
         photos: currentPhotos.map(({ id, bitmap, width, height }) => ({ id, bitmap, width, height })),
         audio,
         trimStart: 0,
         trimEnd: audio.duration,
+        signal: abort.signal,
         onProgress: (progress) => {
           if (makeRunRef.current === run) setMaking({ stage: 'cutting', progress, error: null })
         },
@@ -176,7 +203,7 @@ export function useProjectState() {
         error: err instanceof Error ? err.message : String(err),
       }))
     }
-  }, [])
+  }, [startPrep])
 
   // Result-screen tweaks re-render immediately with the same working animation.
   const changeCutSpeed = useCallback((v: CutSpeed) => {
@@ -198,17 +225,20 @@ export function useProjectState() {
       void makeVideo()
     } else {
       makeRunRef.current++ // abandon any in-flight make
+      exportAbortRef.current?.abort()
       setStep('photos')
     }
   }, [removePhoto, makeVideo])
 
   const backToPhotos = useCallback(() => {
     makeRunRef.current++ // abandon any in-flight make so it cannot flip the step later
+    exportAbortRef.current?.abort()
     setStep('photos')
   }, [])
 
   const startOver = useCallback(() => {
     makeRunRef.current++
+    exportAbortRef.current?.abort()
     for (const p of photosRef.current) {
       URL.revokeObjectURL(p.url)
       p.bitmap.close()

@@ -10,10 +10,14 @@ export interface ExportVideoOpts {
   trimStart: number
   trimEnd: number
   onProgress: (fraction: number) => void
+  // Aborting terminates the encode worker immediately; without it a superseded
+  // export keeps burning CPU for the full clip length.
+  signal?: AbortSignal
 }
 
 export async function exportVideo(opts: ExportVideoOpts): Promise<Blob> {
-  const { plan, photos, audio, trimStart, trimEnd, onProgress } = opts
+  const { plan, photos, audio, trimStart, trimEnd, onProgress, signal } = opts
+  if (signal?.aborted) throw new DOMException('export aborted', 'AbortError')
 
   // Clone bitmaps so transferring them to the worker does not neuter the caller's copies.
   const clones = await Promise.all(photos.map((p) => createImageBitmap(p.bitmap)))
@@ -37,7 +41,14 @@ export async function exportVideo(opts: ExportVideoOpts): Promise<Blob> {
       worker.onmessage = null
       worker.onerror = null
       worker.terminate()
+      signal?.removeEventListener('abort', onAbort)
     }
+
+    const onAbort = () => {
+      cleanup()
+      reject(new DOMException('export aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
 
     worker.onmessage = (event: MessageEvent<WorkerOutMessage>) => {
       const msg = event.data
