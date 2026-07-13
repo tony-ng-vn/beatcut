@@ -5,11 +5,8 @@
 // (message, options) postMessage overload rather than the positional-transfer form, and
 // never reference WebWorker-only globals by their worker types.
 
-interface AnalyzeRequest {
-  pcm: Float32Array
-}
-
-type AnalyzeResult = { bpm: number; ticks: number[] } | { error: string }
+import type { AnalyzeRequest, AnalyzeResult } from './analysisMessages'
+import { errorMessage } from '../lib/errors'
 
 async function loadEssentia(): Promise<any> {
   // Deep-import the base64-embedded ES builds so the ~2.5MB wasm stays a lazy chunk.
@@ -62,7 +59,6 @@ self.addEventListener('message', (event: MessageEvent) => {
   analyze(pcm)
     .then((result) => self.postMessage(result))
     .catch((err: unknown) => {
-      const message = err instanceof Error ? err.message : String(err)
-      self.postMessage({ error: message } satisfies AnalyzeResult)
+      self.postMessage({ error: errorMessage(err) } satisfies AnalyzeResult)
     })
 })
