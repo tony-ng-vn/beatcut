@@ -57,7 +57,7 @@ export function DropZone({ onFiles, hasContent }: DropZoneProps) {
       className={className}
       role="button"
       tabIndex={0}
-      aria-label={hasContent ? 'Add more photos or audio' : 'Drop photos and a song, or click to browse'}
+      aria-label={hasContent ? 'Add more photos' : 'Drop your photos, or click to browse'}
       onClick={openPicker}
       onKeyDown={handleKeyDown}
       onDragOver={handleDragOver}
@@ -67,7 +67,7 @@ export function DropZone({ onFiles, hasContent }: DropZoneProps) {
       <input
         ref={inputRef}
         type="file"
-        accept="image/*,audio/*"
+        accept="image/*"
         multiple
         className="dropzone-input"
         tabIndex={-1}
@@ -77,13 +77,13 @@ export function DropZone({ onFiles, hasContent }: DropZoneProps) {
       {hasContent ? (
         <div className="dropzone-compact-content">
           <span className="dropzone-icon" aria-hidden="true">+</span>
-          <span>Add more photos or audio</span>
+          <span>Add more photos</span>
         </div>
       ) : (
         <div className="dropzone-hero-content">
           <span className="dropzone-icon dropzone-icon-lg" aria-hidden="true">+</span>
-          <p className="dropzone-title">Drop photos and a song</p>
-          <p className="dropzone-subtitle">or click to browse - mp3, m4a, wav, jpg, png</p>
+          <p className="dropzone-title">Drop your photos</p>
+          <p className="dropzone-subtitle">or click to browse - jpg, png, webp</p>
         </div>
       )}
     </div>

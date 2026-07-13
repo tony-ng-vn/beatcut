@@ -1,37 +1,33 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
-import { decodeAudioFile, computePeaks } from './audio/decode'
+import { useCallback, useRef, useState } from 'react'
+import { fetchPreviewAudio } from './music/itunes'
+import type { SongResult } from './music/itunes'
 import { analyzeBeats } from './audio/beatEngine'
 import { buildCutPlan } from './planner/cutPlan'
-import type { BeatAnalysis, CutPlan, CutSpeed, PhotoAsset } from './types'
+import { exportVideo } from './export/exportVideo'
+import type { BeatAnalysis, CutSpeed, PhotoAsset } from './types'
 
 // Cap decoded photos to ~2x output long edge so a big drop does not exhaust memory.
 const MAX_LONG_EDGE = 2160
-const WAVEFORM_BUCKETS = 400
 const CUT_PLAN_SEED = 1
+
+export type Step = 'song' | 'photos' | 'making' | 'result'
+export type MakingStage = 'listening' | 'cutting'
 
 // A photo carries its decoded bitmap (for render/export) plus an object URL for the thumbnail strip.
 export interface PhotoItem extends PhotoAsset {
   url: string
 }
 
-export interface Song {
+interface Prep {
   audio: AudioBuffer
-  url: string // playback URL built from the original File, not the detached decoded buffer
-  peaks: number[]
-  duration: number
+  beats: BeatAnalysis
 }
 
-export type AnalysisState =
-  | { status: 'idle' }
-  | { status: 'analyzing' }
-  | { status: 'ready'; beats: BeatAnalysis }
-  | { status: 'error'; message: string }
-
-export type ExportState =
-  | { status: 'idle' }
-  | { status: 'exporting'; progress: number }
-  | { status: 'done'; url: string }
-  | { status: 'error'; message: string }
+export interface MakingState {
+  stage: MakingStage
+  progress: number // 0..1, meaningful during 'cutting'
+  error: string | null
+}
 
 let photoSeq = 0
 
@@ -58,163 +54,197 @@ async function decodePhoto(file: File): Promise<PhotoItem> {
 }
 
 export function useProjectState() {
+  const [step, setStep] = useState<Step>('song')
+  const [song, setSong] = useState<SongResult | null>(null)
   const [photos, setPhotos] = useState<PhotoItem[]>([])
-  const [song, setSong] = useState<Song | null>(null)
-  const [analysis, setAnalysis] = useState<AnalysisState>({ status: 'idle' })
   const [cutSpeed, setCutSpeed] = useState<CutSpeed>('normal')
-  const [trimStart, setTrimStart] = useState(0)
-  const [trimEnd, setTrimEnd] = useState(0)
-  const [exportState, setExportState] = useState<ExportState>({ status: 'idle' })
+  const [making, setMaking] = useState<MakingState>({ stage: 'listening', progress: 0, error: null })
+  const [videoUrl, setVideoUrl] = useState<string | null>(null)
   // Set when a drop's images all fail to decode, so the UI can explain the silence.
   const [photoError, setPhotoError] = useState<string | null>(null)
 
-  // Guards a stale analysis result (from a replaced song) overwriting a newer one.
-  const analysisRunRef = useRef(0)
+  // Preview fetch + beat analysis starts the moment a song is chosen and runs while
+  // the user picks photos; makeVideo awaits it. Keyed by trackId to drop stale prep
+  // when the user changes song mid-flight.
+  const prepRef = useRef<{ trackId: number; promise: Promise<Prep> } | null>(null)
+  // Guards a stale make (superseded by a tweak re-make) from committing its result.
+  const makeRunRef = useRef(0)
+  // Mirrors for values makeVideo must read fresh inside async flows.
+  const photosRef = useRef<PhotoItem[]>([])
+  const cutSpeedRef = useRef<CutSpeed>('normal')
 
-  const runAnalysis = useCallback(async (audio: AudioBuffer) => {
-    const run = ++analysisRunRef.current
-    setAnalysis({ status: 'analyzing' })
+  // The ref is the synchronous source of truth: React updater functions run at
+  // render time, too late for handlers that immediately kick off a re-make.
+  const commitPhotos = useCallback((next: PhotoItem[]) => {
+    photosRef.current = next
+    setPhotos(next)
+  }, [])
+
+  const selectSong = useCallback((s: SongResult) => {
+    setSong(s)
+    setStep('photos')
+    prepRef.current = {
+      trackId: s.trackId,
+      promise: (async () => {
+        const audio = await fetchPreviewAudio(s.previewUrl)
+        const beats = await analyzeBeats(audio)
+        return { audio, beats }
+      })(),
+    }
+    // A rejected prep must not surface as an unhandled rejection while the user is
+    // still picking photos; makeVideo re-awaits it and reports the error there.
+    void prepRef.current.promise.catch(() => {})
+  }, [])
+
+  const changeSong = useCallback(() => {
+    setStep('song')
+  }, [])
+
+  const addPhotos = useCallback(async (files: File[]) => {
+    const images = files.filter((f) => f.type.startsWith('image/'))
+    if (images.length === 0) return
+    const decoded = await Promise.all(
+      images.map((f) => decodePhoto(f).catch(() => null)), // one bad file must not sink the whole drop
+    )
+    const ok = decoded.filter((p): p is PhotoItem => p !== null)
+    if (ok.length > 0) {
+      commitPhotos([...photosRef.current, ...ok])
+      setPhotoError(null)
+    } else {
+      setPhotoError('Could not read those images. Try JPG, PNG, or WebP files.')
+    }
+  }, [commitPhotos])
+
+  const removePhoto = useCallback((id: string) => {
+    const prev = photosRef.current
+    const target = prev.find((p) => p.id === id)
+    if (target) {
+      URL.revokeObjectURL(target.url)
+      target.bitmap.close()
+    }
+    commitPhotos(prev.filter((p) => p.id !== id))
+  }, [commitPhotos])
+
+  const reorderPhotos = useCallback((from: number, to: number) => {
+    const prev = photosRef.current
+    if (from < 0 || from >= prev.length || to < 0 || to >= prev.length) return
+    const next = prev.slice()
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    commitPhotos(next)
+  }, [commitPhotos])
+
+  const makeVideo = useCallback(async () => {
+    const prep = prepRef.current
+    if (!prep || photosRef.current.length === 0) return
+    const run = ++makeRunRef.current
+    setStep('making')
+    setMaking({ stage: 'listening', progress: 0, error: null })
     try {
-      const beats = await analyzeBeats(audio)
-      if (analysisRunRef.current === run) setAnalysis({ status: 'ready', beats })
+      const { audio, beats } = await prep.promise
+      if (makeRunRef.current !== run) return
+      setMaking({ stage: 'cutting', progress: 0, error: null })
+      const currentPhotos = photosRef.current
+      const plan = buildCutPlan({
+        beats,
+        photoCount: currentPhotos.length,
+        cutSpeed: cutSpeedRef.current,
+        trimStart: 0,
+        trimEnd: audio.duration,
+        seed: CUT_PLAN_SEED,
+      })
+      const blob = await exportVideo({
+        plan,
+        photos: currentPhotos.map(({ id, bitmap, width, height }) => ({ id, bitmap, width, height })),
+        audio,
+        trimStart: 0,
+        trimEnd: audio.duration,
+        onProgress: (progress) => {
+          if (makeRunRef.current === run) setMaking({ stage: 'cutting', progress, error: null })
+        },
+      })
+      if (makeRunRef.current !== run) return // superseded by a newer make; drop this blob
+      setVideoUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev)
+        return URL.createObjectURL(blob)
+      })
+      setStep('result')
     } catch (err) {
-      if (analysisRunRef.current === run) {
-        setAnalysis({ status: 'error', message: err instanceof Error ? err.message : String(err) })
-      }
+      if (makeRunRef.current !== run) return
+      setMaking((prev) => ({
+        ...prev,
+        error: err instanceof Error ? err.message : String(err),
+      }))
     }
   }, [])
 
-  const addFiles = useCallback(
-    async (files: File[]) => {
-      const images = files.filter((f) => f.type.startsWith('image/'))
-      const audios = files.filter((f) => f.type.startsWith('audio/'))
+  // Result-screen tweaks re-render immediately with the same working animation.
+  const changeCutSpeed = useCallback((v: CutSpeed) => {
+    setCutSpeed(v)
+    cutSpeedRef.current = v
+    if (photosRef.current.length > 0 && prepRef.current) void makeVideo()
+  }, [makeVideo])
 
-      if (images.length > 0) {
-        const decoded = await Promise.all(
-          images.map((f) =>
-            decodePhoto(f).catch(() => null), // one bad file must not sink the whole drop
-          ),
-        )
-        const ok = decoded.filter((p): p is PhotoItem => p !== null)
-        if (ok.length > 0) {
-          setPhotos((prev) => [...prev, ...ok])
-          setPhotoError(null)
-        } else {
-          setPhotoError('Could not read those images. Try JPG, PNG, or WebP files.')
-        }
-      }
+  const reorderAndRemake = useCallback((from: number, to: number) => {
+    reorderPhotos(from, to)
+    void makeVideo()
+  }, [reorderPhotos, makeVideo])
 
-      // The last audio file wins; replacing the song revokes the old playback URL.
-      const audioFile = audios[audios.length - 1]
-      if (audioFile) {
-        try {
-          const audio = await decodeAudioFile(audioFile)
-          const url = URL.createObjectURL(audioFile)
-          setSong((prev) => {
-            if (prev) URL.revokeObjectURL(prev.url)
-            return { audio, url, peaks: computePeaks(audio, WAVEFORM_BUCKETS), duration: audio.duration }
-          })
-          setTrimStart(0)
-          setTrimEnd(audio.duration)
-          void runAnalysis(audio)
-        } catch (err) {
-          setAnalysis({ status: 'error', message: err instanceof Error ? err.message : String(err) })
-        }
-      }
-    },
-    [runAnalysis],
-  )
+  // Removing the last photo from the result screen has nothing left to render;
+  // fall back to the photos step instead of remaking.
+  const removeAndRemake = useCallback((id: string) => {
+    removePhoto(id)
+    if (photosRef.current.length > 0) {
+      void makeVideo()
+    } else {
+      makeRunRef.current++ // abandon any in-flight make
+      setStep('photos')
+    }
+  }, [removePhoto, makeVideo])
 
-  const removePhoto = useCallback((id: string) => {
-    setPhotos((prev) => {
-      const target = prev.find((p) => p.id === id)
-      if (target) {
-        URL.revokeObjectURL(target.url)
-        target.bitmap.close()
-      }
-      return prev.filter((p) => p.id !== id)
+  const backToPhotos = useCallback(() => {
+    makeRunRef.current++ // abandon any in-flight make so it cannot flip the step later
+    setStep('photos')
+  }, [])
+
+  const startOver = useCallback(() => {
+    makeRunRef.current++
+    for (const p of photosRef.current) {
+      URL.revokeObjectURL(p.url)
+      p.bitmap.close()
+    }
+    commitPhotos([])
+    setVideoUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev)
+      return null
     })
-  }, [])
-
-  const reorderPhotos = useCallback((from: number, to: number) => {
-    setPhotos((prev) => {
-      if (from < 0 || from >= prev.length || to < 0 || to >= prev.length) return prev
-      const next = prev.slice()
-      const [moved] = next.splice(from, 1)
-      next.splice(to, 0, moved)
-      return next
-    })
-  }, [])
-
-  const setTrim = useCallback((start: number, end: number) => {
-    setTrimStart(start)
-    setTrimEnd(end)
-  }, [])
-
-  const beats = analysis.status === 'ready' ? analysis.beats : null
-
-  // Replans instantly on reorder/remove/slider/trim. Never re-runs beat analysis.
-  const plan: CutPlan | null = useMemo(() => {
-    if (!beats || photos.length === 0 || trimEnd - trimStart <= 0) return null
-    return buildCutPlan({
-      beats,
-      photoCount: photos.length,
-      cutSpeed,
-      trimStart,
-      trimEnd,
-      seed: CUT_PLAN_SEED,
-    })
-  }, [beats, photos.length, cutSpeed, trimStart, trimEnd])
-
-  const photoAssets: PhotoAsset[] = useMemo(
-    () => photos.map(({ id, bitmap, width, height }) => ({ id, bitmap, width, height })),
-    [photos],
-  )
-
-  const setExportProgress = useCallback((progress: number) => {
-    setExportState({ status: 'exporting', progress })
-  }, [])
-
-  // Re-export starts from a 'done' state holding a live mp4 blob URL. Revoke it here,
-  // before the state is overwritten, or every repeat export leaks the prior blob.
-  const beginExport = useCallback(() => {
-    setExportState((prev) => {
-      if (prev.status === 'done') URL.revokeObjectURL(prev.url)
-      return { status: 'exporting', progress: 0 }
-    })
-  }, [])
-
-  const finishExport = useCallback((blob: Blob) => {
-    setExportState((prev) => {
-      if (prev.status === 'done') URL.revokeObjectURL(prev.url)
-      return { status: 'done', url: URL.createObjectURL(blob) }
-    })
-  }, [])
-
-  const failExport = useCallback((message: string) => {
-    setExportState({ status: 'error', message })
-  }, [])
+    setSong(null)
+    prepRef.current = null
+    setPhotoError(null)
+    setCutSpeed('normal')
+    cutSpeedRef.current = 'normal'
+    setMaking({ stage: 'listening', progress: 0, error: null })
+    setStep('song')
+  }, [commitPhotos])
 
   return {
-    photos,
+    step,
     song,
-    analysis,
+    photos,
     photoError,
     cutSpeed,
-    trimStart,
-    trimEnd,
-    exportState,
-    plan,
-    photoAssets,
-    beats,
-    addFiles,
+    making,
+    videoUrl,
+    selectSong,
+    changeSong,
+    addPhotos,
     removePhoto,
     reorderPhotos,
-    setCutSpeed,
-    setTrim,
-    beginExport,
-    setExportProgress,
-    finishExport,
-    failExport,
+    makeVideo,
+    changeCutSpeed,
+    reorderAndRemake,
+    removeAndRemake,
+    backToPhotos,
+    startOver,
   }
 }

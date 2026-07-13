@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import { CanvasPlayer } from './preview/CanvasPlayer'
-import { DropZone, PhotoStrip, SpeedSlider, WaveformTrim, ExportPanel } from './ui'
-import { canExportMp4, exportVideo } from './export/exportVideo'
+import { DropZone, PhotoStrip, SpeedSlider, SongSearch, WorkingScreen, ResultScreen } from './ui'
+import { canExportMp4 } from './export/exportVideo'
 import { useProjectState } from './state'
 import './App.css'
 
@@ -19,138 +18,105 @@ export default function App() {
     }
   }, [])
 
-  // Leave the hero for the app body once anything happens -- including a failed decode --
-  // so beat-analysis and image-decode errors have somewhere to surface.
-  const hasContent =
-    p.photos.length > 0 || p.song !== null || p.analysis.status !== 'idle' || p.photoError !== null
-
-  async function handleExport() {
-    if (!p.plan || !p.song || canExport === false) return
-    p.beginExport()
-    try {
-      const blob = await exportVideo({
-        plan: p.plan,
-        photos: p.photoAssets,
-        audio: p.song.audio,
-        trimStart: p.trimStart,
-        trimEnd: p.trimEnd,
-        onProgress: p.setExportProgress,
-      })
-      p.finishExport(blob)
-    } catch (err) {
-      p.failExport(err instanceof Error ? err.message : String(err))
-    }
-  }
-
-  const exportPanelState = p.exportState.status
-  const exportProgress =
-    p.exportState.status === 'exporting' ? p.exportState.progress : p.exportState.status === 'done' ? 1 : 0
-  const exportError = p.exportState.status === 'error' ? p.exportState.message : undefined
-  const downloadUrl = p.exportState.status === 'done' ? p.exportState.url : undefined
-
-  const canRun = canExport !== false
-
   return (
     <div className="app">
       <header className="app-header">
         <h1 className="app-title">beatcut</h1>
-        <p className="app-tagline">Drop photos and a song. Get a video that cuts on the beat.</p>
+        <p className="app-tagline">Pick a song, add photos, get a video that cuts on the beat.</p>
       </header>
 
-      {!hasContent ? (
-        <div className="app-hero">
-          <DropZone onFiles={p.addFiles} hasContent={false} />
-        </div>
-      ) : (
-        <div className="app-body">
-          <section className="app-preview" aria-label="Preview">
-            <PreviewArea state={p} />
-          </section>
+      {p.step === 'song' && (
+        <main className="step step-song">
+          <StepHeading n={1} title="Find your song" />
+          <SongSearch onSelect={p.selectSong} />
+        </main>
+      )}
 
-          <aside className="app-controls">
-            <DropZone onFiles={p.addFiles} hasContent={true} />
+      {p.step === 'photos' && p.song && (
+        <main className="step step-photos">
+          <StepHeading n={2} title="Add your photos" />
 
-            {p.photoError && <p className="app-note app-note-warn">{p.photoError}</p>}
+          <div className="chosen-song">
+            {p.song.artworkUrl && <img className="chosen-song-art" src={p.song.artworkUrl} alt="" />}
+            <div className="chosen-song-meta">
+              <span className="chosen-song-name">{p.song.trackName}</span>
+              <span className="chosen-song-artist">{p.song.artistName}</span>
+            </div>
+            <button type="button" className="chosen-song-change" onClick={p.changeSong}>
+              Change song
+            </button>
+          </div>
 
-            {p.photos.length > 0 && (
+          <DropZone onFiles={p.addPhotos} hasContent={p.photos.length > 0} />
+          {p.photoError && <p className="app-note app-note-warn">{p.photoError}</p>}
+
+          {p.photos.length > 0 && (
+            <PhotoStrip
+              photos={p.photos.map((ph) => ({ id: ph.id, url: ph.url }))}
+              onReorder={p.reorderPhotos}
+              onRemove={p.removePhoto}
+            />
+          )}
+
+          {canExport === false && (
+            <p className="app-note app-note-warn">
+              This browser cannot encode mp4 (no H.264 WebCodecs). Try Chrome or a recent Safari.
+            </p>
+          )}
+
+          <button
+            type="button"
+            className="make-button"
+            disabled={p.photos.length === 0 || canExport === false}
+            onClick={() => void p.makeVideo()}
+          >
+            Make my video
+          </button>
+        </main>
+      )}
+
+      {p.step === 'making' && p.song && (
+        <main className="step step-making">
+          <WorkingScreen
+            stage={p.making.stage}
+            progress={p.making.progress}
+            song={p.song}
+            error={p.making.error}
+            onRetry={() => void p.makeVideo()}
+            onBack={p.backToPhotos}
+          />
+        </main>
+      )}
+
+      {p.step === 'result' && p.song && p.videoUrl && (
+        <main className="step step-result">
+          <div className="result-layout">
+            <ResultScreen videoUrl={p.videoUrl} song={p.song} />
+            <aside className="result-tweaks">
+              <h2 className="result-tweaks-title">Tweak it</h2>
+              <p className="result-tweaks-hint">Changes re-render the video right away.</p>
+              <SpeedSlider value={p.cutSpeed} onChange={p.changeCutSpeed} />
               <PhotoStrip
                 photos={p.photos.map((ph) => ({ id: ph.id, url: ph.url }))}
-                onReorder={p.reorderPhotos}
-                onRemove={p.removePhoto}
+                onReorder={p.reorderAndRemake}
+                onRemove={p.removeAndRemake}
               />
-            )}
-
-            <SpeedSlider value={p.cutSpeed} onChange={p.setCutSpeed} />
-
-            {p.song && (
-              <WaveformTrim
-                peaks={p.song.peaks}
-                duration={p.song.duration}
-                trimStart={p.trimStart}
-                trimEnd={p.trimEnd}
-                onChange={p.setTrim}
-              />
-            )}
-
-            {!canRun && (
-              <p className="app-note app-note-warn">
-                This browser cannot encode mp4 (no H.264 WebCodecs). Try Chrome or a recent Safari to export.
-              </p>
-            )}
-
-            <ExportPanel
-              state={canRun ? exportPanelState : 'idle'}
-              progress={exportProgress}
-              error={exportError}
-              downloadUrl={downloadUrl}
-              onExport={handleExport}
-            />
-          </aside>
-        </div>
+              <button type="button" className="start-over" onClick={p.startOver}>
+                Start over
+              </button>
+            </aside>
+          </div>
+        </main>
       )}
     </div>
   )
 }
 
-function PreviewArea({ state }: { state: ReturnType<typeof useProjectState> }) {
-  const { plan, photoAssets, song, photos, analysis, trimStart, trimEnd } = state
-
-  if (analysis.status === 'analyzing') {
-    return <PreviewMessage title="Analyzing beats..." body="Finding the beat grid in your song." />
-  }
-  if (analysis.status === 'error') {
-    return (
-      <PreviewMessage
-        title="Beat analysis failed"
-        body={`${analysis.message}. Add a different song to try again.`}
-      />
-    )
-  }
-  if (!song) {
-    return <PreviewMessage title="Add a song" body="Drop an audio file to build the beat-synced cut." />
-  }
-  if (photos.length === 0) {
-    return <PreviewMessage title="Add photos" body="Drop some photos and they will cut on the beat." />
-  }
-  if (!plan) {
-    return <PreviewMessage title="Building preview..." body="Getting the cut plan ready." />
-  }
+function StepHeading({ n, title }: { n: number; title: string }) {
   return (
-    <CanvasPlayer
-      plan={plan}
-      photos={photoAssets}
-      audioUrl={song.url}
-      trimStart={trimStart}
-      trimEnd={trimEnd}
-    />
-  )
-}
-
-function PreviewMessage({ title, body }: { title: string; body: string }) {
-  return (
-    <div className="preview-message">
-      <p className="preview-message-title">{title}</p>
-      <p className="preview-message-body">{body}</p>
-    </div>
+    <h2 className="step-heading">
+      <span className="step-number" aria-hidden="true">{n}</span>
+      {title}
+    </h2>
   )
 }
