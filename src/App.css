@@ -256,3 +256,7 @@
   color: #8d8d9a;
   white-space: nowrap;
 }
+
+.trim-block {
+  width: 100%;
+}
