@@ -62,6 +62,9 @@ export function useProjectState() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
   // Set when a drop's images all fail to decode, so the UI can explain the silence.
   const [photoError, setPhotoError] = useState<string | null>(null)
+  // Decode progress for the current drop; null when nothing is in flight. Large or
+  // numerous photos take real time to decode/downscale, and a silent wait reads as broken.
+  const [photoUpload, setPhotoUpload] = useState<{ done: number; total: number } | null>(null)
   // Segment counts per cut speed, i.e. how many photos fill the song with no repeats.
   const [photoFit, setPhotoFit] = useState<Record<CutSpeed, number> | null>(null)
 
@@ -76,6 +79,9 @@ export function useProjectState() {
   // Mirrors for values makeVideo must read fresh inside async flows.
   const photosRef = useRef<PhotoItem[]>([])
   const cutSpeedRef = useRef<CutSpeed>('normal')
+  // Guards overlapping addPhotos calls (drop a second batch before the first finishes
+  // decoding) from stomping each other's progress readout.
+  const photoUploadRunRef = useRef(0)
 
   // The ref is the synchronous source of truth: React updater functions run at
   // render time, too late for handlers that immediately kick off a re-make.
@@ -126,9 +132,20 @@ export function useProjectState() {
   const addPhotos = useCallback(async (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith('image/'))
     if (images.length === 0) return
+    const run = ++photoUploadRunRef.current
+    let done = 0
+    setPhotoUpload({ done: 0, total: images.length })
     const decoded = await Promise.all(
-      images.map((f) => decodePhoto(f).catch(() => null)), // one bad file must not sink the whole drop
+      images.map((f) =>
+        decodePhoto(f)
+          .catch(() => null) // one bad file must not sink the whole drop
+          .finally(() => {
+            done++
+            if (photoUploadRunRef.current === run) setPhotoUpload({ done, total: images.length })
+          }),
+      ),
     )
+    if (photoUploadRunRef.current === run) setPhotoUpload(null)
     const ok = decoded.filter((p): p is PhotoItem => p !== null)
     if (ok.length > 0) {
       commitPhotos([...photosRef.current, ...ok])
@@ -253,6 +270,7 @@ export function useProjectState() {
 
   const startOver = useCallback(() => {
     makeRunRef.current++
+    photoUploadRunRef.current++ // abandon any in-flight decode progress readout
     exportAbortRef.current?.abort()
     for (const p of photosRef.current) {
       URL.revokeObjectURL(p.url)
@@ -267,6 +285,7 @@ export function useProjectState() {
     prepRef.current = null
     setPhotoError(null)
     setPhotoFit(null)
+    setPhotoUpload(null)
     setCutSpeed('normal')
     cutSpeedRef.current = 'normal'
     setMaking({ stage: 'listening', progress: 0, error: null })
@@ -278,6 +297,7 @@ export function useProjectState() {
     song,
     photos,
     photoError,
+    photoUpload,
     photoFit,
     cutSpeed,
     making,

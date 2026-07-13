@@ -48,6 +48,28 @@ export default function App() {
           </div>
 
           <DropZone onFiles={p.addPhotos} hasContent={p.photos.length > 0} />
+
+          {p.photoUpload && (
+            <div
+              className="photo-upload-progress"
+              role="progressbar"
+              aria-label="Adding photos"
+              aria-valuemin={0}
+              aria-valuemax={p.photoUpload.total}
+              aria-valuenow={p.photoUpload.done}
+            >
+              <div className="photo-upload-progress-track">
+                <div
+                  className="photo-upload-progress-fill"
+                  style={{ width: `${Math.round((p.photoUpload.done / p.photoUpload.total) * 100)}%` }}
+                />
+              </div>
+              <span className="photo-upload-progress-label">
+                Adding photos... {p.photoUpload.done}/{p.photoUpload.total}
+              </span>
+            </div>
+          )}
+
           {p.photoError && <p className="app-note app-note-warn">{p.photoError}</p>}
 
           {p.photoFit && (
