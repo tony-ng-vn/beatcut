@@ -65,6 +65,8 @@ export function useProjectState() {
   const [trimStart, setTrimStart] = useState(0)
   const [trimEnd, setTrimEnd] = useState(0)
   const [exportState, setExportState] = useState<ExportState>({ status: 'idle' })
+  // Set when a drop's images all fail to decode, so the UI can explain the silence.
+  const [photoError, setPhotoError] = useState<string | null>(null)
 
   // Guards a stale analysis result (from a replaced song) overwriting a newer one.
   const analysisRunRef = useRef(0)
@@ -94,7 +96,12 @@ export function useProjectState() {
           ),
         )
         const ok = decoded.filter((p): p is PhotoItem => p !== null)
-        if (ok.length > 0) setPhotos((prev) => [...prev, ...ok])
+        if (ok.length > 0) {
+          setPhotos((prev) => [...prev, ...ok])
+          setPhotoError(null)
+        } else {
+          setPhotoError('Could not read those images. Try JPG, PNG, or WebP files.')
+        }
       }
 
       // The last audio file wins; replacing the song revokes the old playback URL.
@@ -168,7 +175,14 @@ export function useProjectState() {
     setExportState({ status: 'exporting', progress })
   }, [])
 
-  const beginExport = useCallback(() => setExportState({ status: 'exporting', progress: 0 }), [])
+  // Re-export starts from a 'done' state holding a live mp4 blob URL. Revoke it here,
+  // before the state is overwritten, or every repeat export leaks the prior blob.
+  const beginExport = useCallback(() => {
+    setExportState((prev) => {
+      if (prev.status === 'done') URL.revokeObjectURL(prev.url)
+      return { status: 'exporting', progress: 0 }
+    })
+  }, [])
 
   const finishExport = useCallback((blob: Blob) => {
     setExportState((prev) => {
@@ -185,6 +199,7 @@ export function useProjectState() {
     photos,
     song,
     analysis,
+    photoError,
     cutSpeed,
     trimStart,
     trimEnd,

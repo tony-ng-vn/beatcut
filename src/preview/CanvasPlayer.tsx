@@ -35,6 +35,13 @@ export function CanvasPlayer(props: CanvasPlayerProps) {
     [plan, photos],
   )
 
+  // A shrinking trim window (dragging the end handle in) can leave a paused seek
+  // position past the new end, so the slider thumb and time label read out of range.
+  // Pull it back to the new duration; the redraw effect below repaints the clamped frame.
+  useEffect(() => {
+    setCurrentT((t) => (t > duration ? duration : t))
+  }, [duration])
+
   // Static redraw on mount, seek, and plan/photo changes. During playback the rAF
   // loop owns drawing, so skip here to avoid double work and stale frames.
   useEffect(() => {

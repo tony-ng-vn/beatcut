@@ -19,7 +19,10 @@ export default function App() {
     }
   }, [])
 
-  const hasContent = p.photos.length > 0 || p.song !== null
+  // Leave the hero for the app body once anything happens -- including a failed decode --
+  // so beat-analysis and image-decode errors have somewhere to surface.
+  const hasContent =
+    p.photos.length > 0 || p.song !== null || p.analysis.status !== 'idle' || p.photoError !== null
 
   async function handleExport() {
     if (!p.plan || !p.song || canExport === false) return
@@ -67,6 +70,8 @@ export default function App() {
           <aside className="app-controls">
             <DropZone onFiles={p.addFiles} hasContent={true} />
 
+            {p.photoError && <p className="app-note app-note-warn">{p.photoError}</p>}
+
             {p.photos.length > 0 && (
               <PhotoStrip
                 photos={p.photos.map((ph) => ({ id: ph.id, url: ph.url }))}
@@ -94,7 +99,7 @@ export default function App() {
             )}
 
             <ExportPanel
-              state={p.plan && canRun ? exportPanelState : 'idle'}
+              state={canRun ? exportPanelState : 'idle'}
               progress={exportProgress}
               error={exportError}
               downloadUrl={downloadUrl}
