@@ -1,29 +1,5 @@
 /* beatcut ui kit - dark, minimal, music-tool aesthetic */
 
-:root {
-  --bc-bg: #0e0e12;
-  --bc-bg-raised: #17171e;
-  --bc-bg-raised-2: #1e1e27;
-  --bc-border: #2a2a34;
-  --bc-border-strong: #38384a;
-  --bc-text: #f2f2f6;
-  --bc-text-dim: #8d8d9a;
-  --bc-accent: #7c5cff;
-  --bc-accent-hover: #9277ff;
-  --bc-accent-soft: rgba(124, 92, 255, 0.16);
-  --bc-danger: #ff5c7c;
-  --bc-danger-soft: rgba(255, 92, 124, 0.14);
-  --bc-radius: 10px;
-  --bc-font: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --bc-transition: 140ms ease;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --bc-transition: 0ms;
-  }
-}
-
 .dropzone,
 .photo-strip,
 .speed-slider,
@@ -264,6 +240,81 @@
   color: #fff;
 }
 
+/* ---------- Shared: pill buttons and progress bar ---------- */
+
+.bc-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  font-family: var(--bc-font);
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background var(--bc-transition), color var(--bc-transition), opacity var(--bc-transition);
+}
+
+.bc-pill:focus-visible {
+  outline: 2px solid var(--bc-accent);
+  outline-offset: 2px;
+}
+
+.bc-pill-primary {
+  background: var(--bc-accent);
+  color: #fff;
+}
+
+.bc-pill-primary:hover:not(:disabled) {
+  background: var(--bc-accent-hover);
+}
+
+.bc-pill-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bc-pill-ghost {
+  background: transparent;
+  border: 1px solid var(--bc-border-strong);
+  color: var(--bc-text);
+}
+
+.bc-pill-ghost:hover {
+  background: var(--bc-bg-raised-2);
+}
+
+.progress-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 320px;
+  font-family: var(--bc-font);
+}
+
+.progress-bar-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bc-bg-raised-2);
+  border: 1px solid var(--bc-border);
+  overflow: hidden;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: var(--bc-accent);
+  transition: width var(--bc-transition);
+}
+
+.progress-bar-label {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--bc-text-dim);
+  white-space: nowrap;
+}
+
 /* ---------- SongSearch ---------- */
 
 .song-search {
@@ -408,18 +459,11 @@
 
 .song-select {
   flex-shrink: 0;
-  border: 1px solid var(--bc-border-strong);
-  background: transparent;
-  color: var(--bc-text);
-  font-family: var(--bc-font);
   font-size: 13px;
-  font-weight: 600;
   padding: 8px 14px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: background var(--bc-transition), border-color var(--bc-transition);
 }
 
+/* selecting is the row's primary action; hovering the ghost promotes it */
 .song-select:hover {
   background: var(--bc-accent);
   border-color: var(--bc-accent);
@@ -514,21 +558,10 @@
   min-height: 20px;
 }
 
-.working-progress {
+.working-progress-slot {
   width: 100%;
   max-width: 320px;
-  height: 8px;
   margin-top: 10px;
-  border-radius: 999px;
-  background: var(--bc-bg-raised-2);
-  border: 1px solid var(--bc-border);
-  overflow: hidden;
-}
-
-.working-progress-fill {
-  height: 100%;
-  background: var(--bc-accent);
-  transition: width var(--bc-transition);
 }
 
 .working-error-title {
@@ -551,30 +584,8 @@
 }
 
 .working-button {
-  border: none;
-  border-radius: 999px;
-  background: var(--bc-accent);
-  color: #fff;
-  font-family: var(--bc-font);
   font-size: 14px;
-  font-weight: 600;
   padding: 10px 22px;
-  cursor: pointer;
-  transition: background var(--bc-transition);
-}
-
-.working-button:hover {
-  background: var(--bc-accent-hover);
-}
-
-.working-button-ghost {
-  background: transparent;
-  border: 1px solid var(--bc-border-strong);
-  color: var(--bc-text);
-}
-
-.working-button-ghost:hover {
-  background: var(--bc-bg-raised-2);
 }
 
 /* ---------- ResultScreen ---------- */
@@ -622,18 +633,8 @@
 
 .result-download {
   flex-shrink: 0;
-  border-radius: 999px;
-  background: var(--bc-accent);
-  color: #fff;
   font-size: 13px;
-  font-weight: 600;
   padding: 9px 18px;
-  text-decoration: none;
-  transition: background var(--bc-transition);
-}
-
-.result-download:hover {
-  background: var(--bc-accent-hover);
 }
 /* ---------- WaveformTrim ---------- */
 

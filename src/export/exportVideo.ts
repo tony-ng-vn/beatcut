@@ -3,7 +3,7 @@ import type { CutPlan, PhotoAsset } from '../types'
 import { sliceChannelData } from './audioSlice'
 import type { StartMessage, WorkerOutMessage, WorkerPhoto } from './workerMessages'
 
-export interface ExportVideoOpts {
+interface ExportVideoOpts {
   plan: CutPlan
   photos: PhotoAsset[]
   audio: AudioBuffer

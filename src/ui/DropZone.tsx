@@ -46,11 +46,9 @@ export function DropZone({ onFiles, hasContent }: DropZoneProps) {
     e.target.value = '' // allow re-selecting the same file later
   }
 
-  const className = [
-    'dropzone',
-    hasContent ? 'dropzone-compact' : 'dropzone-hero',
-    isDragging ? 'dropzone-dragging' : '',
-  ].filter(Boolean).join(' ')
+  const className = `dropzone ${hasContent ? 'dropzone-compact' : 'dropzone-hero'}${
+    isDragging ? ' dropzone-dragging' : ''
+  }`
 
   return (
     <div

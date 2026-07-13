@@ -8,8 +8,8 @@ import {
   canEncodeAudio,
 } from 'mediabunny'
 import { OUT_WIDTH, OUT_HEIGHT, FPS, VIDEO_BITRATE, AUDIO_BITRATE } from '../constants'
-import type { PhotoAsset } from '../types'
 import { renderFrame } from '../render/renderFrame'
+import { errorMessage } from '../lib/errors'
 import { totalFrames, frameTimestamp, segmentStartFrames } from './frameMath'
 import type { StartMessage, WorkerAudio, WorkerOutMessage } from './workerMessages'
 
@@ -33,21 +33,15 @@ scope.onmessage = (event: MessageEvent) => {
   const data = event.data as StartMessage
   if (data.type !== 'start') return
   run(data).catch((err: unknown) => {
-    const message = err instanceof Error ? err.message : String(err)
-    scope.postMessage({ type: 'error', message }, [])
+    scope.postMessage({ type: 'error', message: errorMessage(err) }, [])
   })
 }
 
 async function run(msg: StartMessage): Promise<void> {
   if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable')
 
-  const { plan, photos: workerPhotos, audio } = msg
-  const photos: PhotoAsset[] = workerPhotos.map((p) => ({
-    id: p.id,
-    bitmap: p.bitmap,
-    width: p.width,
-    height: p.height,
-  }))
+  // WorkerPhoto is structurally a PhotoAsset; no per-photo copy needed.
+  const { plan, photos, audio } = msg
 
   const target = new BufferTarget()
   const output = new Output({ format: new Mp4OutputFormat(), target })

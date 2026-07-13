@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { searchSongs } from '../music/itunes'
+import { errorMessage } from '../lib/errors'
 import type { SongResult } from '../music/itunes'
 import './ui.css'
 
@@ -39,10 +40,7 @@ export function SongSearch({ onSelect }: SongSearchProps) {
         if (!controller.signal.aborted) setState({ status: 'results', songs })
       } catch (err) {
         if (controller.signal.aborted) return
-        setState({
-          status: 'error',
-          message: err instanceof Error ? err.message : 'Search failed. Check your connection.',
-        })
+        setState({ status: 'error', message: errorMessage(err) })
       }
     }, DEBOUNCE_MS)
     return () => {
@@ -136,7 +134,7 @@ export function SongSearch({ onSelect }: SongSearchProps) {
                 <span className="song-name">{song.trackName}</span>
                 <span className="song-artist">{song.artistName}</span>
               </div>
-              <button type="button" className="song-select" onClick={() => select(song)}>
+              <button type="button" className="bc-pill bc-pill-ghost song-select" onClick={() => select(song)}>
                 Use this song
               </button>
             </li>

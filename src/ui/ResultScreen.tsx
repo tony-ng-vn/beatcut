@@ -22,7 +22,7 @@ export function ResultScreen({ videoUrl, song }: ResultScreenProps) {
         <p className="result-credit">
           {song.trackName} <span className="result-credit-artist">- {song.artistName}</span>
         </p>
-        <a className="result-download" href={videoUrl} download="beatcut.mp4">
+        <a className="bc-pill bc-pill-primary result-download" href={videoUrl} download="beatcut.mp4">
           Download mp4
         </a>
       </div>

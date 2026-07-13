@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DropZone, PhotoStrip, SpeedSlider, SongSearch, WaveformTrim, WorkingScreen, ResultScreen } from './ui'
+import { DropZone, PhotoStrip, ProgressBar, SpeedSlider, SongSearch, WaveformTrim, WorkingScreen, ResultScreen } from './ui'
 import { canExportMp4 } from './export/exportVideo'
 import { useProjectState } from './state'
 import './App.css'
@@ -42,7 +42,7 @@ export default function App() {
               <span className="chosen-song-name">{p.song.trackName}</span>
               <span className="chosen-song-artist">{p.song.artistName}</span>
             </div>
-            <button type="button" className="chosen-song-change" onClick={p.changeSong}>
+            <button type="button" className="bc-pill bc-pill-ghost chosen-song-change" onClick={p.changeSong}>
               Change song
             </button>
           </div>
@@ -63,24 +63,11 @@ export default function App() {
           <DropZone onFiles={p.addPhotos} hasContent={p.photos.length > 0} />
 
           {p.photoUpload && (
-            <div
-              className="photo-upload-progress"
-              role="progressbar"
-              aria-label="Adding photos"
-              aria-valuemin={0}
-              aria-valuemax={p.photoUpload.total}
-              aria-valuenow={p.photoUpload.done}
-            >
-              <div className="photo-upload-progress-track">
-                <div
-                  className="photo-upload-progress-fill"
-                  style={{ width: `${Math.round((p.photoUpload.done / p.photoUpload.total) * 100)}%` }}
-                />
-              </div>
-              <span className="photo-upload-progress-label">
-                Adding photos... {p.photoUpload.done}/{p.photoUpload.total}
-              </span>
-            </div>
+            <ProgressBar
+              fraction={p.photoUpload.done / p.photoUpload.total}
+              label={`Adding photos... ${p.photoUpload.done}/${p.photoUpload.total}`}
+              showLabel
+            />
           )}
 
           {p.photoError && <p className="app-note app-note-warn">{p.photoError}</p>}
@@ -96,11 +83,7 @@ export default function App() {
           )}
 
           {p.photos.length > 0 && (
-            <PhotoStrip
-              photos={p.photos.map((ph) => ({ id: ph.id, url: ph.url }))}
-              onReorder={p.reorderPhotos}
-              onRemove={p.removePhoto}
-            />
+            <PhotoStrip photos={p.photos} onReorder={p.reorderPhotos} onRemove={p.removePhoto} />
           )}
 
           {canExport === false && (
@@ -111,7 +94,7 @@ export default function App() {
 
           <button
             type="button"
-            className="make-button"
+            className="bc-pill bc-pill-primary make-button"
             disabled={p.photos.length === 0 || canExport !== true}
             onClick={() => void p.makeVideo()}
           >
@@ -150,12 +133,8 @@ export default function App() {
                   onChange={p.setTrimAndRemake}
                 />
               )}
-              <PhotoStrip
-                photos={p.photos.map((ph) => ({ id: ph.id, url: ph.url }))}
-                onReorder={p.reorderAndRemake}
-                onRemove={p.removeAndRemake}
-              />
-              <button type="button" className="start-over" onClick={p.startOver}>
+              <PhotoStrip photos={p.photos} onReorder={p.reorderAndRemake} onRemove={p.removeAndRemake} />
+              <button type="button" className="bc-pill bc-pill-ghost start-over" onClick={p.startOver}>
                 Start over
               </button>
             </aside>

@@ -25,17 +25,17 @@ export interface StartMessage {
   audio: WorkerAudio
 }
 
-export interface ProgressMessage {
+interface ProgressMessage {
   type: 'progress'
   fraction: number
 }
 
-export interface DoneMessage {
+interface DoneMessage {
   type: 'done'
   buffer: ArrayBuffer
 }
 
-export interface ErrorMessage {
+interface ErrorMessage {
   type: 'error'
   message: string
 }
