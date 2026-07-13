@@ -1,25 +1,14 @@
 import { OUT_WIDTH, OUT_HEIGHT, TRANSITION_S } from '../constants'
+import { clamp, easeInOutQuad, lerp } from '../lib/math'
 import type { CutPlan, PhotoAsset, Segment } from '../types'
 
 // Source rectangle in photo pixels that, drawn onto the full canvas, cover-crops
 // the photo to the canvas aspect. scale >= 1 zooms in; pan shifts within the slack.
-export interface DrawRect {
+interface DrawRect {
   sx: number
   sy: number
   sw: number
   sh: number
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return value < min ? min : value > max ? max : value
-}
-
-function lerp(from: number, to: number, t: number): number {
-  return from + (to - from) * t
-}
-
-function easeInOutQuad(t: number): number {
-  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
 }
 
 // Pure geometry, unit-tested. Clamping scale to >= 1 and pan to [-1, 1] guarantees the

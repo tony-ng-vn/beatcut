@@ -1,3 +1,5 @@
+import { clamp } from '../lib/math'
+
 // Pure tempo/beat helpers. No DOM or wasm dependencies so they run in node/vitest
 // and cannot crash a test on import. beatEngine composes these around the browser-only
 // resample + worker + guess() plumbing.
@@ -12,10 +14,6 @@ export const BPM_MAX = 180
 // constant so the scale is obvious to whoever reads BeatAnalysis.confidence.
 export const GRID_CONFIDENCE = 0.4
 
-function clamp(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v
-}
-
 // Fold a bpm into [BPM_MIN, BPM_MAX) by octave (2x) steps. The window ratio (~2.57)
 // exceeds 2, so this always terminates.
 export function octaveNormalize(bpm: number): number {
@@ -26,7 +24,7 @@ export function octaveNormalize(bpm: number): number {
   return b
 }
 
-export function ticksToIntervals(ticks: number[]): number[] {
+function ticksToIntervals(ticks: number[]): number[] {
   const out: number[] = []
   for (let i = 1; i < ticks.length; i++) out.push(ticks[i] - ticks[i - 1])
   return out

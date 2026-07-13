@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
+import { MIN_TRIM_WINDOW_S } from '../constants'
+import { clamp } from '../lib/math'
 import './ui.css'
 
 interface WaveformTrimProps {
@@ -10,18 +12,15 @@ interface WaveformTrimProps {
   onChange(start: number, end: number): void
 }
 
-const MIN_WINDOW_S = 3
 const CANVAS_HEIGHT = 96
+const NUDGE_S = 0.5
+const NUDGE_BIG_S = 5
 
 function formatTime(seconds: number): string {
   const s = Math.max(0, Math.round(seconds))
   const mm = Math.floor(s / 60)
   const ss = s % 60
   return `${mm}:${ss.toString().padStart(2, '0')}`
-}
-
-function clamp(t: number, min: number, max: number): number {
-  return Math.min(Math.max(t, min), max)
 }
 
 export function WaveformTrim({ peaks, duration, trimStart, trimEnd, onChange }: WaveformTrimProps) {
@@ -41,6 +40,8 @@ export function WaveformTrim({ peaks, duration, trimStart, trimEnd, onChange }: 
     return () => observer.disconnect()
   }, [])
 
+  // The bars themselves never change with the trim; the dim overlays carry the
+  // excluded-region styling, so this draw runs only on resize or new peaks.
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || width === 0) return
@@ -58,19 +59,21 @@ export function WaveformTrim({ peaks, duration, trimStart, trimEnd, onChange }: 
     const barWidth = Math.max(1, width / barCount - barGap)
     const mid = CANVAS_HEIGHT / 2
 
+    ctx.fillStyle = '#7c5cff'
     for (let i = 0; i < barCount; i++) {
-      const peak = peaks[i]
-      const barHeight = Math.max(2, peak * (CANVAS_HEIGHT - 8))
-      const x = (i / barCount) * width
-      const t = duration > 0 ? (i / barCount) * duration : 0
-      const excluded = t < trimStart || t > trimEnd
-      ctx.fillStyle = excluded ? 'rgba(255,255,255,0.15)' : '#7c5cff'
-      ctx.fillRect(x, mid - barHeight / 2, barWidth, barHeight)
+      const barHeight = Math.max(2, peaks[i] * (CANVAS_HEIGHT - 8))
+      ctx.fillRect((i / barCount) * width, mid - barHeight / 2, barWidth, barHeight)
     }
-  }, [peaks, width, duration, trimStart, trimEnd])
+  }, [peaks, width])
 
-  const pxFromTime = useCallback((t: number) => (duration > 0 ? (t / duration) * width : 0), [duration, width])
-  const timeFromPx = useCallback((px: number) => (width > 0 ? (px / width) * duration : 0), [duration, width])
+  const pxFromTime = (t: number) => (duration > 0 ? (t / duration) * width : 0)
+  const timeFromPx = (px: number) => (width > 0 ? (px / width) * duration : 0)
+
+  // The single owner of the handle clamp rules.
+  function moveHandle(handle: 'start' | 'end', t: number) {
+    if (handle === 'start') onChange(clamp(t, 0, trimEnd - MIN_TRIM_WINDOW_S), trimEnd)
+    else onChange(trimStart, clamp(t, trimStart + MIN_TRIM_WINDOW_S, duration))
+  }
 
   function handlePointerDown(handle: 'start' | 'end') {
     return (e: PointerEvent<HTMLDivElement>) => {
@@ -83,12 +86,7 @@ export function WaveformTrim({ peaks, duration, trimStart, trimEnd, onChange }: 
     return (e: PointerEvent<HTMLDivElement>) => {
       if (dragRef.current !== handle || !containerRef.current) return
       const rect = containerRef.current.getBoundingClientRect()
-      const t = clamp(timeFromPx(e.clientX - rect.left), 0, duration)
-      if (handle === 'start') {
-        onChange(clamp(t, 0, trimEnd - MIN_WINDOW_S), trimEnd)
-      } else {
-        onChange(trimStart, clamp(t, trimStart + MIN_WINDOW_S, duration))
-      }
+      moveHandle(handle, clamp(timeFromPx(e.clientX - rect.left), 0, duration))
     }
   }
 
@@ -99,16 +97,10 @@ export function WaveformTrim({ peaks, duration, trimStart, trimEnd, onChange }: 
 
   function handleKeyDown(handle: 'start' | 'end') {
     return (e: KeyboardEvent<HTMLDivElement>) => {
-      const step = e.shiftKey ? 5 : 0.5
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault()
-        if (handle === 'start') onChange(clamp(trimStart - step, 0, trimEnd - MIN_WINDOW_S), trimEnd)
-        else onChange(trimStart, clamp(trimEnd - step, trimStart + MIN_WINDOW_S, duration))
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault()
-        if (handle === 'start') onChange(clamp(trimStart + step, 0, trimEnd - MIN_WINDOW_S), trimEnd)
-        else onChange(trimStart, clamp(trimEnd + step, trimStart + MIN_WINDOW_S, duration))
-      }
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+      e.preventDefault()
+      const step = (e.shiftKey ? NUDGE_BIG_S : NUDGE_S) * (e.key === 'ArrowLeft' ? -1 : 1)
+      moveHandle(handle, (handle === 'start' ? trimStart : trimEnd) + step)
     }
   }
 

@@ -1,5 +1,27 @@
+/* Design tokens for the whole app; components and layout consume var(--bc-*). */
 :root {
   color-scheme: dark;
+  --bc-bg: #0e0e12;
+  --bc-bg-raised: #17171e;
+  --bc-bg-raised-2: #1e1e27;
+  --bc-border: #2a2a34;
+  --bc-border-strong: #38384a;
+  --bc-text: #f2f2f6;
+  --bc-text-dim: #8d8d9a;
+  --bc-accent: #7c5cff;
+  --bc-accent-hover: #9277ff;
+  --bc-accent-soft: rgba(124, 92, 255, 0.16);
+  --bc-danger: #ff5c7c;
+  --bc-danger-soft: rgba(255, 92, 124, 0.14);
+  --bc-radius: 10px;
+  --bc-font: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --bc-transition: 140ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --bc-transition: 0ms;
+  }
 }
 
 * {
@@ -14,8 +36,8 @@ body,
 
 body {
   margin: 0;
-  background: #0e0e12;
-  color: #f2f2f6;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: var(--bc-bg);
+  color: var(--bc-text);
+  font-family: var(--bc-font);
   -webkit-font-smoothing: antialiased;
 }

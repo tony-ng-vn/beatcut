@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { SongResult } from '../music/itunes'
 import type { MakingStage } from '../state'
+import { ProgressBar } from './ProgressBar'
 import './ui.css'
 
 interface WorkingScreenProps {
@@ -49,10 +50,10 @@ export function WorkingScreen({ stage, progress, song, error, onRetry, onBack }:
         <p className="working-error-title">That did not work</p>
         <p className="working-error-body">{error}</p>
         <div className="working-actions">
-          <button type="button" className="working-button" onClick={onRetry}>
+          <button type="button" className="bc-pill bc-pill-primary working-button" onClick={onRetry}>
             Try again
           </button>
-          <button type="button" className="working-button working-button-ghost" onClick={onBack}>
+          <button type="button" className="bc-pill bc-pill-ghost working-button" onClick={onBack}>
             Back to photos
           </button>
         </div>
@@ -81,15 +82,8 @@ export function WorkingScreen({ stage, progress, song, error, onRetry, onBack }:
       <p className="working-caption">{caption}</p>
 
       {stage === 'cutting' && (
-        <div
-          className="working-progress"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(progress * 100)}
-          aria-label="Rendering progress"
-        >
-          <div className="working-progress-fill" style={{ width: `${Math.round(progress * 100)}%` }} />
+        <div className="working-progress-slot">
+          <ProgressBar fraction={progress} label="Rendering progress" />
         </div>
       )}
     </div>

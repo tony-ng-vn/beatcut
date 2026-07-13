@@ -5,3 +5,5 @@ export const CUT_EARLY_S = 0.03      // cuts land slightly before the beat; earl
 export const TRANSITION_S = 0.3      // max crossfade/slide length; short segments shrink it
 export const VIDEO_BITRATE = 8_000_000
 export const AUDIO_BITRATE = 128_000
+export const AUDIO_SAMPLE_RATE = 44100 // decode and analysis both assume this rate
+export const MIN_TRIM_WINDOW_S = 3     // shortest selectable song slice

@@ -1,3 +1,4 @@
+import { clamp } from '../lib/math'
 // Pure audio math. No mediabunny or worker imports so vitest can load it in node.
 
 // Slice each channel to the sample range covering [start, end) seconds.
@@ -20,8 +21,4 @@ export function sliceChannelData(
   // slice() always returns a fresh Float32Array (fresh underlying buffer), so the
   // results are safe to transfer to a worker without aliasing the source AudioBuffer.
   return channelData.map((channel) => channel.slice(startSample, endSample))
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max)
 }

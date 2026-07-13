@@ -3,6 +3,8 @@
 // so the whole flow stays client-side (verified live: search, preview fetch, and
 // decodeAudioData all work cross-origin without a proxy).
 
+import { AUDIO_SAMPLE_RATE } from '../constants'
+
 export interface SongResult {
   trackId: number
   trackName: string
@@ -64,8 +66,8 @@ export async function fetchPreviewAudio(previewUrl: string): Promise<AudioBuffer
   const buf = await res.arrayBuffer()
   // Pin the rate instead of inheriting the output device's. decodeAudioData resamples
   // to the context rate, and low device rates (e.g. 24kHz bluetooth) produce buffers
-  // the AAC encoder refuses; 44.1k is also what beat analysis expects.
-  const ctx = new AudioContext({ sampleRate: 44100 })
+  // the AAC encoder refuses; analysis assumes the same rate.
+  const ctx = new AudioContext({ sampleRate: AUDIO_SAMPLE_RATE })
   try {
     return await ctx.decodeAudioData(buf)
   } finally {

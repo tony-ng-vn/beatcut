@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
+  // ES worker output keeps dynamic imports inside workers (the wasm AAC fallback)
+  // as separate lazy chunks instead of inlining them for everyone.
+  worker: { format: 'es' },
   // Pre-bundle deps that only load mid-flow (workers, dynamic imports); discovering
   // them on first use makes the dev server force a full page reload, wiping the wizard.
   optimizeDeps: {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import type { DragEvent, KeyboardEvent } from 'react'
 import './ui.css'
 
@@ -13,7 +13,7 @@ interface PhotoStripProps {
   onRemove(id: string): void
 }
 
-export function PhotoStrip({ photos, onReorder, onRemove }: PhotoStripProps) {
+export const PhotoStrip = memo(function PhotoStrip({ photos, onReorder, onRemove }: PhotoStripProps) {
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [overIndex, setOverIndex] = useState<number | null>(null)
 
@@ -64,13 +64,10 @@ export function PhotoStrip({ photos, onReorder, onRemove }: PhotoStripProps) {
     <div className="photo-strip" role="list" aria-label="Photo order">
       {photos.map((photo, index) => {
         const isDropTarget = dragIndex !== null && overIndex === index && dragIndex !== index
-        const dropSide = isDropTarget && dragIndex !== null ? (dragIndex < index ? 'after' : 'before') : null
-        const className = [
-          'photo-thumb',
-          dragIndex === index ? 'photo-thumb-dragging' : '',
-          dropSide === 'before' ? 'photo-thumb-drop-before' : '',
-          dropSide === 'after' ? 'photo-thumb-drop-after' : '',
-        ].filter(Boolean).join(' ')
+        const dropSide = isDropTarget ? (dragIndex! < index ? 'after' : 'before') : null
+        const className = `photo-thumb${dragIndex === index ? ' photo-thumb-dragging' : ''}${
+          dropSide ? ` photo-thumb-drop-${dropSide}` : ''
+        }`
 
         return (
           <div
@@ -103,4 +100,4 @@ export function PhotoStrip({ photos, onReorder, onRemove }: PhotoStripProps) {
       })}
     </div>
   )
-}
+})

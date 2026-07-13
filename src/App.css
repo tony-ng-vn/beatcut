@@ -23,7 +23,7 @@
 
 .app-tagline {
   margin: 0;
-  color: #8d8d9a;
+  color: var(--bc-text-dim);
   font-size: 15px;
 }
 
@@ -62,8 +62,8 @@
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  background: rgba(124, 92, 255, 0.16);
-  color: #7c5cff;
+  background: var(--bc-accent-soft);
+  color: var(--bc-accent);
   font-size: 14px;
   font-weight: 700;
 }
@@ -76,8 +76,8 @@
   width: 100%;
   padding: 10px;
   border-radius: 12px;
-  background: #17171e;
-  border: 1px solid #2a2a34;
+  background: var(--bc-bg-raised);
+  border: 1px solid var(--bc-border);
 }
 
 .chosen-song-art {
@@ -105,51 +105,19 @@
 
 .chosen-song-artist {
   font-size: 12px;
-  color: #8d8d9a;
+  color: var(--bc-text-dim);
 }
 
 .chosen-song-change {
   flex-shrink: 0;
-  border: 1px solid #38384a;
-  background: transparent;
-  color: #f2f2f6;
   font-size: 12px;
-  font-weight: 600;
   padding: 7px 12px;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.chosen-song-change:hover {
-  background: #1e1e27;
 }
 
 .make-button {
-  border: none;
-  border-radius: 999px;
-  background: #7c5cff;
-  color: #fff;
   font-size: 16px;
   font-weight: 700;
   padding: 14px 36px;
-  cursor: pointer;
-  transition: background 140ms ease, opacity 140ms ease;
-}
-
-.make-button:hover:not(:disabled) {
-  background: #9277ff;
-}
-
-.make-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.make-button:focus-visible,
-.chosen-song-change:focus-visible,
-.start-over:focus-visible {
-  outline: 2px solid #7c5cff;
-  outline-offset: 2px;
 }
 
 /* Result: video on the left, tweaks on the right. */
@@ -181,25 +149,19 @@
 .result-tweaks-hint {
   margin: -8px 0 0;
   font-size: 13px;
-  color: #8d8d9a;
+  color: var(--bc-text-dim);
 }
 
 .start-over {
   align-self: flex-start;
-  border: 1px solid #38384a;
-  background: transparent;
-  color: #8d8d9a;
+  color: var(--bc-text-dim);
   font-size: 13px;
-  font-weight: 600;
   padding: 9px 16px;
-  border-radius: 999px;
-  cursor: pointer;
   margin-top: 8px;
 }
 
 .start-over:hover {
-  color: #f2f2f6;
-  background: #1e1e27;
+  color: var(--bc-text);
 }
 
 .app-note {
@@ -212,8 +174,8 @@
 }
 
 .app-note-warn {
-  color: #ff5c7c;
-  background: rgba(255, 92, 124, 0.14);
+  color: var(--bc-danger);
+  background: var(--bc-danger-soft);
 }
 
 @media (max-width: 860px) {
@@ -223,38 +185,9 @@
 }
 
 .app-note-tip {
-  color: #8d8d9a;
-  background: #17171e;
-  border: 1px solid #2a2a34;
-}
-
-.photo-upload-progress {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-}
-
-.photo-upload-progress-track {
-  flex: 1;
-  height: 6px;
-  border-radius: 999px;
-  background: #1e1e27;
-  border: 1px solid #2a2a34;
-  overflow: hidden;
-}
-
-.photo-upload-progress-fill {
-  height: 100%;
-  background: #7c5cff;
-  transition: width 140ms ease;
-}
-
-.photo-upload-progress-label {
-  flex-shrink: 0;
-  font-size: 12px;
-  color: #8d8d9a;
-  white-space: nowrap;
+  color: var(--bc-text-dim);
+  background: var(--bc-bg-raised);
+  border: 1px solid var(--bc-border);
 }
 
 .trim-block {

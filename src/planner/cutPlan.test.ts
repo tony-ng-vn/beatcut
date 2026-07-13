@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildCutPlan } from './cutPlan'
+import { MIN_SEGMENT_S, buildCutPlan, selectCutBeats } from './cutPlan'
 import { CUT_EARLY_S } from '../constants'
 import type { BeatAnalysis, CutPlanInput, CutSpeed } from '../types'
 
@@ -27,27 +27,18 @@ function baseInput(overrides: Partial<CutPlanInput> & { beats: BeatAnalysis }): 
   }
 }
 
-const MIN_SEG = 0.25
+const MIN_SEG = MIN_SEGMENT_S
 
-// Local (output-timeline) times of beats whose original index matches the phase filter.
+// Uses the production phase filter as the beat-selection oracle: these tests verify
+// boundary construction (contiguity, gating, early offset), and hand-copying the
+// filter here previously let the two drift.
 function selectedLocalTimes(
   beats: BeatAnalysis,
   cutSpeed: CutSpeed,
   trimStart: number,
   trimEnd: number,
 ): number[] {
-  const out: number[] = []
-  for (let i = 0; i < beats.beats.length; i++) {
-    const t = beats.beats[i]
-    if (t < trimStart || t > trimEnd) continue
-    const phase = (((i - beats.downbeatPhase) % 4) + 4) % 4
-    const keep =
-      cutSpeed === 'hype' ||
-      (cutSpeed === 'normal' && (phase === 0 || phase === 2)) ||
-      (cutSpeed === 'chill' && phase === 0)
-    if (keep) out.push(t - trimStart)
-  }
-  return out
+  return selectCutBeats({ beats, cutSpeed, trimStart, trimEnd, photoCount: 1, seed: 0 })
 }
 
 function assertWellFormed(plan: ReturnType<typeof buildCutPlan>, duration: number) {

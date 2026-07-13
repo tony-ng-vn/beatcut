@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { CutSpeed } from '../types'
 import './ui.css'
@@ -13,7 +14,7 @@ const OPTIONS: { value: CutSpeed; label: string }[] = [
   { value: 'hype', label: 'hype' },
 ]
 
-export function SpeedSlider({ value, onChange }: SpeedSliderProps) {
+export const SpeedSlider = memo(function SpeedSlider({ value, onChange }: SpeedSliderProps) {
   const index = OPTIONS.findIndex((o) => o.value === value)
 
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -37,7 +38,7 @@ export function SpeedSlider({ value, onChange }: SpeedSliderProps) {
             role="radio"
             aria-checked={selected}
             tabIndex={selected ? 0 : -1}
-            className={['speed-slider-option', selected ? 'speed-slider-option-selected' : ''].filter(Boolean).join(' ')}
+            className={`speed-slider-option${selected ? ' speed-slider-option-selected' : ''}`}
             onClick={() => onChange(option.value)}
           >
             {option.label}
@@ -46,4 +47,4 @@ export function SpeedSlider({ value, onChange }: SpeedSliderProps) {
       })}
     </div>
   )
-}
+})
