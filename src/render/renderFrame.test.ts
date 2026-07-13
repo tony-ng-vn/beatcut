@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeDrawRect, transitionProgress, transitionWindow } from './renderFrame'
+import { computeContainRect, computeDrawRect, shouldFitWithBlur, transitionProgress, transitionWindow } from './renderFrame'
 import { OUT_WIDTH, OUT_HEIGHT, TRANSITION_S } from '../constants'
 
 const CANVAS_ASPECT = OUT_WIDTH / OUT_HEIGHT
@@ -97,5 +97,32 @@ describe('transitionProgress', () => {
 
   it('reports done when the window is zero (degenerate spans)', () => {
     expect(transitionProgress(0, 5, 0)).toBe(1)
+  })
+})
+
+describe('shouldFitWithBlur', () => {
+  it('fits landscape photos and cover-crops portrait and square ones', () => {
+    expect(shouldFitWithBlur(1920, 1080)).toBe(true)
+    expect(shouldFitWithBlur(4000, 3000)).toBe(true)
+    expect(shouldFitWithBlur(1080, 1920)).toBe(false)
+    expect(shouldFitWithBlur(2000, 2000)).toBe(false)
+  })
+})
+
+describe('computeContainRect', () => {
+  it('keeps the whole photo visible, centered, aspect preserved', () => {
+    for (const [w, h] of [[1920, 1080], [4000, 3000], [3840, 1080]]) {
+      const r = computeContainRect(w, h)
+      expect(r.dw).toBeLessThanOrEqual(OUT_WIDTH + 1e-6)
+      expect(r.dh).toBeLessThanOrEqual(OUT_HEIGHT + 1e-6)
+      expect(r.dw / r.dh).toBeCloseTo(w / h, 6)
+      expect(r.dx + r.dw / 2).toBeCloseTo(OUT_WIDTH / 2, 6)
+      expect(r.dy + r.dh / 2).toBeCloseTo(OUT_HEIGHT / 2, 6)
+    }
+  })
+
+  it('fills the limiting canvas dimension exactly', () => {
+    const r = computeContainRect(1920, 1080) // landscape: width is limiting
+    expect(r.dw).toBeCloseTo(OUT_WIDTH, 6)
   })
 })
