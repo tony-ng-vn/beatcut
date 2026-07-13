@@ -2,7 +2,8 @@ import type { CutPlan, CutPlanInput, KenBurns, Segment, Transition } from '../ty
 import { CUT_EARLY_S } from '../constants'
 
 // No segment may be shorter than this; sub-threshold cuts get merged away.
-const MIN_SEGMENT_S = 0.25
+// Exported for tests only, so the suite cannot drift from the real gate.
+export const MIN_SEGMENT_S = 0.25
 // Cut cadence when there are no usable beats to lock onto.
 const GRID_INTERVAL_S = 2
 // Segments shorter than this always hard-cut; a transition would eat the whole clip.
@@ -29,8 +30,8 @@ function mulberry32(seed: number): () => number {
 
 // Local (output-timeline) beat times matching the cadence's bar-phase filter.
 // Phase is computed from the ORIGINAL beat index so trimming leading beats
-// never shifts which beats count as downbeats.
-function selectCutBeats(input: CutPlanInput): number[] {
+// never shifts which beats count as downbeats. Exported for tests only.
+export function selectCutBeats(input: CutPlanInput): number[] {
   const { beats, cutSpeed, trimStart, trimEnd } = input
   const out: number[] = []
   for (let i = 0; i < beats.beats.length; i++) {
@@ -51,17 +52,14 @@ function allWindowBeats(input: CutPlanInput): number[] {
   return beats.beats.filter((t) => t >= trimStart && t <= trimEnd).map((t) => t - trimStart)
 }
 
-// Turn cut beats into contiguous boundaries [0, ..., duration]. Segment 0 always
-// starts at 0; a first cut sitting at local 0 folds into that start, but a first
-// cut later in the window (downbeatPhase > 0, or trimStart between beats) becomes
-// a real boundary so its downbeat is not swallowed. Interior cuts carry the
-// early-beat offset. The min-segment gate keeps boundaries strictly ascending
-// and drops slivers against both 0 and duration.
-function boundariesFromCuts(cutBeats: number[], duration: number): number[] {
+// Turn candidate cut times into contiguous boundaries [0, ..., duration]. Segment 0
+// always starts at 0; a candidate at local 0 folds into that start. The min-segment
+// gate keeps boundaries strictly ascending and drops slivers against both 0 and
+// duration. One gate for the beat and grid paths, so they cannot diverge.
+function boundariesFrom(candidates: number[], duration: number): number[] {
   const boundaries = [0]
   let prev = 0
-  for (let k = 0; k < cutBeats.length; k++) {
-    const c = cutBeats[k] - CUT_EARLY_S
+  for (const c of candidates) {
     if (c - prev >= MIN_SEGMENT_S && duration - c >= MIN_SEGMENT_S) {
       boundaries.push(c)
       prev = c
@@ -71,17 +69,10 @@ function boundariesFromCuts(cutBeats: number[], duration: number): number[] {
   return boundaries
 }
 
-function gridBoundaries(duration: number): number[] {
-  const boundaries = [0]
-  let prev = 0
-  for (let t = GRID_INTERVAL_S; t < duration; t += GRID_INTERVAL_S) {
-    if (t - prev >= MIN_SEGMENT_S && duration - t >= MIN_SEGMENT_S) {
-      boundaries.push(t)
-      prev = t
-    }
-  }
-  boundaries.push(duration)
-  return boundaries
+function gridCandidates(duration: number): number[] {
+  const out: number[] = []
+  for (let t = GRID_INTERVAL_S; t < duration; t += GRID_INTERVAL_S) out.push(t)
+  return out
 }
 
 // Most photos read as "normal": static or a gentle drift. Zooms are the seasoning,
@@ -128,15 +119,29 @@ function pickTransition(rng: () => number, span: number, prevSpan: number): Tran
   return roll < 0.85 ? 'slide-left' : 'slide-right'
 }
 
+// Boundary times for the input's trim window; segment count = boundaries.length - 1.
+function planBoundaries(input: CutPlanInput): number[] {
+  const duration = input.trimEnd - input.trimStart
+  let cutBeats = selectCutBeats(input)
+  if (cutBeats.length === 0) cutBeats = allWindowBeats(input)
+  // Interior beat cuts land slightly early (feels on-beat); the grid fallback has no
+  // beats to be early against.
+  const candidates =
+    cutBeats.length === 0 ? gridCandidates(duration) : cutBeats.map((c) => c - CUT_EARLY_S)
+  return boundariesFrom(candidates, duration)
+}
+
+// How many photos fill this slice with no repeats. Segment count is independent of
+// photoCount (photos just cycle), which this function encodes as planner API instead
+// of leaving callers to trust it.
+export function countSegments(input: Omit<CutPlanInput, 'photoCount' | 'seed'>): number {
+  return planBoundaries({ ...input, photoCount: 1, seed: 0 }).length - 1
+}
+
 export function buildCutPlan(input: CutPlanInput): CutPlan {
   const duration = input.trimEnd - input.trimStart
   const photoCount = Math.max(1, input.photoCount)
-
-  let cutBeats = selectCutBeats(input)
-  if (cutBeats.length === 0) cutBeats = allWindowBeats(input)
-
-  const boundaries =
-    cutBeats.length === 0 ? gridBoundaries(duration) : boundariesFromCuts(cutBeats, duration)
+  const boundaries = planBoundaries(input)
 
   const segments: Segment[] = []
   for (let i = 0; i < boundaries.length - 1; i++) {
