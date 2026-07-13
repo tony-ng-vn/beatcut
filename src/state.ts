@@ -1,69 +1,60 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import type { MutableRefObject } from 'react'
 import { fetchPreviewAudio } from './music/itunes'
 import type { SongResult } from './music/itunes'
-import { analyzeBeats } from './audio/beatEngine'
 import { computePeaks } from './audio/peaks'
-import { buildCutPlan } from './planner/cutPlan'
+import { buildCutPlan, countSegments } from './planner/cutPlan'
 import { exportVideo } from './export/exportVideo'
-import type { BeatAnalysis, CutSpeed, PhotoAsset } from './types'
+import { decodePhoto, disposePhoto } from './photos'
+import type { PhotoItem } from './photos'
+import { errorMessage } from './lib/errors'
+import { clamp } from './lib/math'
+import { MIN_TRIM_WINDOW_S } from './constants'
+import type { BeatAnalysis, CutSpeed } from './types'
 
-// Cap decoded photos to ~2x output long edge so a big drop does not exhaust memory.
-const MAX_LONG_EDGE = 2160
 const CUT_PLAN_SEED = 1
 const WAVEFORM_BUCKETS = 200
-// Matches the WaveformTrim component's minimum window; keeps clamps consistent.
-const MIN_TRIM_WINDOW_S = 3
 // Trim tweaks on the result screen re-render after the handles settle, not per drag tick.
 const TRIM_REMAKE_DEBOUNCE_MS = 700
 
 export type Step = 'song' | 'photos' | 'making' | 'result'
 export type MakingStage = 'listening' | 'cutting'
 
-// A photo carries its decoded bitmap (for render/export) plus an object URL for the thumbnail strip.
-export interface PhotoItem extends PhotoAsset {
-  url: string
-}
-
 interface Prep {
   audio: AudioBuffer
   beats: BeatAnalysis
 }
 
-export interface MakingState {
+interface MakingState {
   stage: MakingStage
   progress: number // 0..1, meaningful during 'cutting'
   error: string | null
 }
 
-let photoSeq = 0
+interface Trim {
+  start: number
+  end: number
+}
 
-async function decodePhoto(file: File): Promise<PhotoItem> {
-  const probe = await createImageBitmap(file)
-  const long = Math.max(probe.width, probe.height)
-  let bitmap = probe
-  if (long > MAX_LONG_EDGE) {
-    const scale = MAX_LONG_EDGE / long
-    bitmap = await createImageBitmap(file, {
-      resizeWidth: Math.round(probe.width * scale),
-      resizeHeight: Math.round(probe.height * scale),
-      resizeQuality: 'high',
-    })
-    probe.close()
-  }
-  return {
-    id: `photo-${photoSeq++}`,
-    bitmap,
-    width: bitmap.width,
-    height: bitmap.height,
-    url: URL.createObjectURL(file),
-  }
+// State plus an always-in-sync ref, for values async flows must read fresh.
+// React updater functions run at render time, too late for handlers that
+// immediately kick off a re-make.
+function useStateRef<T>(initial: T): [T, MutableRefObject<T>, (next: T) => void] {
+  const [value, setValue] = useState<T>(initial)
+  const ref = useRef<T>(initial)
+  const set = useCallback((next: T) => {
+    ref.current = next
+    setValue(next)
+  }, [])
+  return [value, ref, set]
 }
 
 export function useProjectState() {
   const [step, setStep] = useState<Step>('song')
   const [song, setSong] = useState<SongResult | null>(null)
-  const [photos, setPhotos] = useState<PhotoItem[]>([])
-  const [cutSpeed, setCutSpeed] = useState<CutSpeed>('normal')
+  const [photos, photosRef, commitPhotos] = useStateRef<PhotoItem[]>([])
+  const [cutSpeed, cutSpeedRef, commitCutSpeed] = useStateRef<CutSpeed>('normal')
+  const [trim, trimRef, commitTrim] = useStateRef<Trim | null>(null)
   const [making, setMaking] = useState<MakingState>({ stage: 'listening', progress: 0, error: null })
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
   // Set when a drop's images all fail to decode, so the UI can explain the silence.
@@ -78,39 +69,30 @@ export function useProjectState() {
     duration: number
     peaks: number[]
   } | null>(null)
-  // Selected slice of the preview; defaults to the full clip.
-  const [trim, setTrimState] = useState<{ start: number; end: number } | null>(null)
 
   // Preview fetch + beat analysis starts the moment a song is chosen and runs while
-  // the user picks photos; makeVideo awaits it. Keyed by trackId to drop stale prep
+  // the user picks photos; makeVideo awaits it. The entry identity drops stale prep
   // when the user changes song mid-flight.
   const prepRef = useRef<{ song: SongResult; promise: Promise<Prep> } | null>(null)
   // Guards a stale make (superseded by a tweak re-make) from committing its result.
   const makeRunRef = useRef(0)
   // Cancels the in-flight export when its run is superseded or abandoned.
   const exportAbortRef = useRef<AbortController | null>(null)
-  // Mirrors for values makeVideo must read fresh inside async flows.
-  const photosRef = useRef<PhotoItem[]>([])
-  const cutSpeedRef = useRef<CutSpeed>('normal')
   // Guards overlapping addPhotos calls (drop a second batch before the first finishes
   // decoding) from stomping each other's progress readout.
   const photoUploadRunRef = useRef(0)
-  // Trim mirror for makeVideo (same reason as photosRef) plus the remake debounce timer.
-  const trimRef = useRef<{ start: number; end: number } | null>(null)
   const trimRemakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // The ref is the synchronous source of truth: React updater functions run at
-  // render time, too late for handlers that immediately kick off a re-make.
-  const commitPhotos = useCallback((next: PhotoItem[]) => {
-    photosRef.current = next
-    setPhotos(next)
-  }, [])
+  // Song duration for trim clamping, readable from callbacks without a stale closure.
+  const durationRef = useRef(0)
 
   const startPrep = useCallback((s: SongResult) => {
     const entry = {
       song: s,
       promise: (async () => {
         const audio = await fetchPreviewAudio(s.previewUrl)
+        // Lazy: keeps web-audio-beat-detector and the analysis plumbing out of the
+        // main bundle until a song is actually chosen.
+        const { analyzeBeats } = await import('./audio/beatEngine')
         const beats = await analyzeBeats(audio)
         return { audio, beats }
       })(),
@@ -118,46 +100,39 @@ export function useProjectState() {
     prepRef.current = entry
     void entry.promise.then(({ audio, beats }) => {
       if (prepRef.current !== entry) return
+      durationRef.current = audio.duration
       setSongData({ beats, duration: audio.duration, peaks: computePeaks(audio, WAVEFORM_BUCKETS) })
-      const full = { start: 0, end: audio.duration }
-      trimRef.current = full
-      setTrimState(full)
+      commitTrim({ start: 0, end: audio.duration })
     }, () => {}) // rejection is reported by makeVideo, never as an unhandled rejection
     return entry
-  }, [])
+  }, [commitTrim])
 
   const selectSong = useCallback((s: SongResult) => {
     setSong(s)
     setStep('photos')
     setSongData(null)
-    setTrimState(null)
-    trimRef.current = null
+    commitTrim(null)
     startPrep(s)
-  }, [startPrep])
+  }, [commitTrim, startPrep])
 
   const changeSong = useCallback(() => {
     setStep('song')
   }, [])
 
+  // Clamped here so a stored trim is valid by construction; consumers never re-clamp.
   const setTrim = useCallback((start: number, end: number) => {
-    const next = { start, end }
-    trimRef.current = next
-    setTrimState(next)
-  }, [])
+    const duration = durationRef.current
+    if (duration <= 0) return
+    const s = clamp(start, 0, Math.max(0, duration - MIN_TRIM_WINDOW_S))
+    commitTrim({ start: s, end: clamp(end, Math.min(s + MIN_TRIM_WINDOW_S, duration), duration) })
+  }, [commitTrim])
 
-  // Segment count is independent of photoCount (photos just cycle), so a one-photo
-  // plan per speed yields "how many photos fill this slice of the song".
+  // Segment count is independent of photoCount (photos just cycle); countSegments
+  // encodes that as planner API.
   const photoFit = useMemo(() => {
     if (!songData || !trim) return null
-    const count = (cs: CutSpeed) =>
-      buildCutPlan({
-        beats: songData.beats,
-        photoCount: 1,
-        cutSpeed: cs,
-        trimStart: trim.start,
-        trimEnd: trim.end,
-        seed: CUT_PLAN_SEED,
-      }).segments.length
+    const count = (cutSpeed: CutSpeed) =>
+      countSegments({ beats: songData.beats, cutSpeed, trimStart: trim.start, trimEnd: trim.end })
     return { chill: count('chill'), normal: count('normal'), hype: count('hype') }
   }, [songData, trim])
 
@@ -185,17 +160,14 @@ export function useProjectState() {
     } else {
       setPhotoError('Could not read those images. Try JPG, PNG, or WebP files.')
     }
-  }, [commitPhotos])
+  }, [commitPhotos, photosRef])
 
   const removePhoto = useCallback((id: string) => {
     const prev = photosRef.current
     const target = prev.find((p) => p.id === id)
-    if (target) {
-      URL.revokeObjectURL(target.url)
-      target.bitmap.close()
-    }
+    if (target) disposePhoto(target)
     commitPhotos(prev.filter((p) => p.id !== id))
-  }, [commitPhotos])
+  }, [commitPhotos, photosRef])
 
   const reorderPhotos = useCallback((from: number, to: number) => {
     const prev = photosRef.current
@@ -204,7 +176,7 @@ export function useProjectState() {
     const [moved] = next.splice(from, 1)
     next.splice(to, 0, moved)
     commitPhotos(next)
-  }, [commitPhotos])
+  }, [commitPhotos, photosRef])
 
   const makeVideo = useCallback(async () => {
     const prep = prepRef.current
@@ -213,19 +185,17 @@ export function useProjectState() {
     exportAbortRef.current?.abort() // stop a superseded encode instead of letting it run out
     setStep('making')
     setMaking({ stage: 'listening', progress: 0, error: null })
+    const fail = (err: unknown) => setMaking((prev) => ({ ...prev, error: errorMessage(err) }))
 
     let audio: AudioBuffer
-    let beats: Prep['beats']
+    let beats: BeatAnalysis
     try {
       ;({ audio, beats } = await prep.promise)
     } catch (err) {
       if (makeRunRef.current !== run) return
       // A failed prep is poisoned forever if kept; refresh it so Retry gets a real attempt.
       startPrep(prep.song)
-      setMaking((prev) => ({
-        ...prev,
-        error: err instanceof Error ? err.message : String(err),
-      }))
+      fail(err)
       return
     }
     if (makeRunRef.current !== run) return
@@ -233,11 +203,7 @@ export function useProjectState() {
     try {
       setMaking({ stage: 'cutting', progress: 0, error: null })
       const currentPhotos = photosRef.current
-      // Clamp the trim against the real decoded duration; a degenerate window falls
-      // back to the full clip rather than producing an empty plan.
-      const rawTrim = trimRef.current ?? { start: 0, end: audio.duration }
-      const trimStart = Math.max(0, Math.min(rawTrim.start, audio.duration - MIN_TRIM_WINDOW_S))
-      const trimEnd = Math.min(audio.duration, Math.max(rawTrim.end, trimStart + MIN_TRIM_WINDOW_S))
+      const { start: trimStart, end: trimEnd } = trimRef.current ?? { start: 0, end: audio.duration }
       const plan = buildCutPlan({
         beats,
         photoCount: currentPhotos.length,
@@ -250,7 +216,7 @@ export function useProjectState() {
       exportAbortRef.current = abort
       const blob = await exportVideo({
         plan,
-        photos: currentPhotos.map(({ id, bitmap, width, height }) => ({ id, bitmap, width, height })),
+        photos: currentPhotos,
         audio,
         trimStart,
         trimEnd,
@@ -266,20 +232,25 @@ export function useProjectState() {
       })
       setStep('result')
     } catch (err) {
-      if (makeRunRef.current !== run) return
-      setMaking((prev) => ({
-        ...prev,
-        error: err instanceof Error ? err.message : String(err),
-      }))
+      if (makeRunRef.current === run) fail(err)
     }
-  }, [startPrep])
+  }, [cutSpeedRef, photosRef, startPrep, trimRef])
 
-  // Result-screen tweaks re-render immediately with the same working animation.
-  const changeCutSpeed = useCallback((v: CutSpeed) => {
-    setCutSpeed(v)
-    cutSpeedRef.current = v
+  // Re-render from a result-screen tweak, when there is anything to render.
+  const remake = useCallback(() => {
     if (photosRef.current.length > 0 && prepRef.current) void makeVideo()
-  }, [makeVideo])
+  }, [makeVideo, photosRef])
+
+  // Walk away from an in-flight make so it can neither flip the step nor keep encoding.
+  const abandonMake = useCallback(() => {
+    makeRunRef.current++
+    exportAbortRef.current?.abort()
+  }, [])
+
+  const changeCutSpeed = useCallback((v: CutSpeed) => {
+    commitCutSpeed(v)
+    remake()
+  }, [commitCutSpeed, remake])
 
   // Dragging a trim handle fires onChange per pointer move; remaking on every tick
   // would spawn an encode per pixel. Re-render only after the handles settle.
@@ -288,14 +259,14 @@ export function useProjectState() {
     if (trimRemakeTimerRef.current) clearTimeout(trimRemakeTimerRef.current)
     trimRemakeTimerRef.current = setTimeout(() => {
       trimRemakeTimerRef.current = null
-      if (photosRef.current.length > 0 && prepRef.current) void makeVideo()
+      remake()
     }, TRIM_REMAKE_DEBOUNCE_MS)
-  }, [setTrim, makeVideo])
+  }, [remake, setTrim])
 
   const reorderAndRemake = useCallback((from: number, to: number) => {
     reorderPhotos(from, to)
     void makeVideo()
-  }, [reorderPhotos, makeVideo])
+  }, [makeVideo, reorderPhotos])
 
   // Removing the last photo from the result screen has nothing left to render;
   // fall back to the photos step instead of remaking.
@@ -304,26 +275,24 @@ export function useProjectState() {
     if (photosRef.current.length > 0) {
       void makeVideo()
     } else {
-      makeRunRef.current++ // abandon any in-flight make
-      exportAbortRef.current?.abort()
+      abandonMake()
       setStep('photos')
     }
-  }, [removePhoto, makeVideo])
+  }, [abandonMake, makeVideo, photosRef, removePhoto])
 
   const backToPhotos = useCallback(() => {
-    makeRunRef.current++ // abandon any in-flight make so it cannot flip the step later
-    exportAbortRef.current?.abort()
+    abandonMake()
     setStep('photos')
-  }, [])
+  }, [abandonMake])
 
   const startOver = useCallback(() => {
-    makeRunRef.current++
+    abandonMake()
     photoUploadRunRef.current++ // abandon any in-flight decode progress readout
-    exportAbortRef.current?.abort()
-    for (const p of photosRef.current) {
-      URL.revokeObjectURL(p.url)
-      p.bitmap.close()
+    if (trimRemakeTimerRef.current) {
+      clearTimeout(trimRemakeTimerRef.current)
+      trimRemakeTimerRef.current = null
     }
+    for (const p of photosRef.current) disposePhoto(p)
     commitPhotos([])
     setVideoUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev)
@@ -331,20 +300,15 @@ export function useProjectState() {
     })
     setSong(null)
     prepRef.current = null
+    durationRef.current = 0
     setPhotoError(null)
     setPhotoUpload(null)
     setSongData(null)
-    setTrimState(null)
-    trimRef.current = null
-    if (trimRemakeTimerRef.current) {
-      clearTimeout(trimRemakeTimerRef.current)
-      trimRemakeTimerRef.current = null
-    }
-    setCutSpeed('normal')
-    cutSpeedRef.current = 'normal'
+    commitTrim(null)
+    commitCutSpeed('normal')
     setMaking({ stage: 'listening', progress: 0, error: null })
     setStep('song')
-  }, [commitPhotos])
+  }, [abandonMake, commitCutSpeed, commitPhotos, commitTrim, photosRef])
 
   return {
     step,
