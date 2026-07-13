@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { computeDrawRect, punchAt } from './renderFrame'
-import { OUT_WIDTH, OUT_HEIGHT, PUNCH_DURATION_S } from '../constants'
+import { computeDrawRect, transitionProgress, transitionWindow } from './renderFrame'
+import { OUT_WIDTH, OUT_HEIGHT, TRANSITION_S } from '../constants'
 
 const CANVAS_ASPECT = OUT_WIDTH / OUT_HEIGHT
 
@@ -68,23 +68,34 @@ describe('computeDrawRect never exposes background', () => {
   })
 })
 
-describe('punchAt', () => {
-  it('starts at punchScale at the cut', () => {
-    expect(punchAt(1.4, 0)).toBeCloseTo(1.4, 6)
+describe('transitionWindow', () => {
+  it('caps at TRANSITION_S for long segments', () => {
+    expect(transitionWindow(5, 5)).toBe(TRANSITION_S)
   })
 
-  it('decays to exactly 1 at PUNCH_DURATION_S and stays there', () => {
-    expect(punchAt(1.4, PUNCH_DURATION_S)).toBe(1)
-    expect(punchAt(1.4, PUNCH_DURATION_S * 2)).toBe(1)
-    expect(punchAt(2, PUNCH_DURATION_S + 5)).toBe(1)
+  it('shrinks so neither neighbor loses more than 40 percent of its span', () => {
+    expect(transitionWindow(0.5, 5)).toBeCloseTo(0.2, 6)
+    expect(transitionWindow(5, 0.5)).toBeCloseTo(0.2, 6)
+  })
+})
+
+describe('transitionProgress', () => {
+  it('starts at 0 and ends at exactly 1 at the window edge', () => {
+    expect(transitionProgress(5, 5, 0)).toBe(0)
+    expect(transitionProgress(5, 5, TRANSITION_S)).toBe(1)
+    expect(transitionProgress(5, 5, TRANSITION_S + 3)).toBe(1)
   })
 
-  it('is monotonically decreasing across the decay window', () => {
-    let prev = Infinity
-    for (let e = 0; e <= PUNCH_DURATION_S; e += PUNCH_DURATION_S / 8) {
-      const v = punchAt(1.5, e)
-      expect(v).toBeLessThanOrEqual(prev)
+  it('is monotonically increasing across the window', () => {
+    let prev = -1
+    for (let e = 0; e <= TRANSITION_S; e += TRANSITION_S / 8) {
+      const v = transitionProgress(5, 5, e)
+      expect(v).toBeGreaterThanOrEqual(prev)
       prev = v
     }
+  })
+
+  it('reports done when the window is zero (degenerate spans)', () => {
+    expect(transitionProgress(0, 5, 0)).toBe(1)
   })
 })
