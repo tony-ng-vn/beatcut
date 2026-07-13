@@ -1,6 +1,7 @@
 export { DropZone } from './DropZone'
 export { PhotoStrip } from './PhotoStrip'
 export { SpeedSlider } from './SpeedSlider'
+export { WaveformTrim } from './WaveformTrim'
 export { SongSearch } from './SongSearch'
 export { WorkingScreen } from './WorkingScreen'
 export { ResultScreen } from './ResultScreen'

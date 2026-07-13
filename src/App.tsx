@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DropZone, PhotoStrip, SpeedSlider, SongSearch, WorkingScreen, ResultScreen } from './ui'
+import { DropZone, PhotoStrip, SpeedSlider, SongSearch, WaveformTrim, WorkingScreen, ResultScreen } from './ui'
 import { canExportMp4 } from './export/exportVideo'
 import { useProjectState } from './state'
 import './App.css'
@@ -46,6 +46,19 @@ export default function App() {
               Change song
             </button>
           </div>
+
+          {p.songData && p.trim && (
+            <div className="trim-block">
+              <p className="waveform-trim-caption">Choose which part of the song to use</p>
+              <WaveformTrim
+                peaks={p.songData.peaks}
+                duration={p.songData.duration}
+                trimStart={p.trim.start}
+                trimEnd={p.trim.end}
+                onChange={p.setTrim}
+              />
+            </div>
+          )}
 
           <DropZone onFiles={p.addPhotos} hasContent={p.photos.length > 0} />
 
@@ -128,6 +141,15 @@ export default function App() {
               <h2 className="result-tweaks-title">Tweak it</h2>
               <p className="result-tweaks-hint">Changes re-render the video right away.</p>
               <SpeedSlider value={p.cutSpeed} onChange={p.changeCutSpeed} />
+              {p.songData && p.trim && (
+                <WaveformTrim
+                  peaks={p.songData.peaks}
+                  duration={p.songData.duration}
+                  trimStart={p.trim.start}
+                  trimEnd={p.trim.end}
+                  onChange={p.setTrimAndRemake}
+                />
+              )}
               <PhotoStrip
                 photos={p.photos.map((ph) => ({ id: ph.id, url: ph.url }))}
                 onReorder={p.reorderAndRemake}

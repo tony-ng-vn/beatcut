@@ -635,3 +635,111 @@
 .result-download:hover {
   background: var(--bc-accent-hover);
 }
+/* ---------- WaveformTrim ---------- */
+
+.waveform-trim {
+  width: 100%;
+  font-family: var(--bc-font);
+  color: var(--bc-text);
+  box-sizing: border-box;
+}
+
+.waveform-trim * {
+  box-sizing: border-box;
+}
+
+.waveform-trim-track {
+  position: relative;
+  width: 100%;
+  height: 96px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bc-bg-raised);
+  border: 1px solid var(--bc-border);
+  touch-action: none;
+}
+
+.waveform-trim-canvas {
+  display: block;
+}
+
+.waveform-trim-dim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.waveform-trim-dim-left {
+  left: 0;
+}
+
+.waveform-trim-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  margin-left: -6px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.waveform-trim-handle::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 2px;
+  background: var(--bc-accent);
+}
+
+.waveform-trim-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  border-radius: 4px;
+  background: var(--bc-accent);
+}
+
+.waveform-trim-handle:hover::after,
+.waveform-trim-handle:focus-visible::after {
+  background: var(--bc-accent-hover);
+}
+
+.waveform-trim-labels {
+  position: relative;
+  height: 18px;
+  margin-top: 4px;
+}
+
+.waveform-trim-label {
+  position: absolute;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--bc-text-dim);
+  white-space: nowrap;
+}
+
+.waveform-trim-handle:focus-visible {
+  outline: 2px solid var(--bc-accent);
+  outline-offset: 2px;
+}
+
+.waveform-trim-dim-right {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.waveform-trim-caption {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--bc-text-dim);
+}

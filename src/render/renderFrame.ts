@@ -55,6 +55,47 @@ export function computeDrawRect(
   return { sx, sy, sw, sh }
 }
 
+// Landscape photos lose most of their width to a 9:16 cover-crop (a 16:9 shot keeps
+// only ~a third), which beheads group photos. Those get "fit" treatment instead:
+// the whole photo visible, letterboxed over a blurred copy of itself.
+export function shouldFitWithBlur(photoW: number, photoH: number): boolean {
+  return photoW > photoH
+}
+
+// Destination rect that fits the whole photo inside the canvas, centered.
+export function computeContainRect(
+  photoW: number,
+  photoH: number,
+): { dx: number; dy: number; dw: number; dh: number } {
+  const scale = Math.min(OUT_WIDTH / photoW, OUT_HEIGHT / photoH)
+  const dw = photoW * scale
+  const dh = photoH * scale
+  return { dx: (OUT_WIDTH - dw) / 2, dy: (OUT_HEIGHT - dh) / 2, dw, dh }
+}
+
+// Cheap deterministic "blur": cover-crop the photo into a tiny canvas once (cached per
+// bitmap), then stretch it full-frame with smoothing. Avoids ctx.filter, which is both
+// expensive per frame and unevenly supported in worker canvases.
+const BLUR_W = 27
+const BLUR_H = 48
+const blurCache = new WeakMap<ImageBitmap, OffscreenCanvas>()
+
+function blurSourceFor(photo: PhotoAsset): OffscreenCanvas {
+  const cached = blurCache.get(photo.bitmap)
+  if (cached) return cached
+  const tiny = new OffscreenCanvas(BLUR_W, BLUR_H)
+  const tctx = tiny.getContext('2d')
+  if (tctx) {
+    const { sx, sy, sw, sh } = computeDrawRect(photo.width, photo.height, 1, 0, 0)
+    tctx.drawImage(photo.bitmap, sx, sy, sw, sh, 0, 0, BLUR_W, BLUR_H)
+    // pre-darken so the sharp foreground reads clearly against the backdrop
+    tctx.fillStyle = 'rgba(0, 0, 0, 0.3)'
+    tctx.fillRect(0, 0, BLUR_W, BLUR_H)
+  }
+  blurCache.set(photo.bitmap, tiny)
+  return tiny
+}
+
 // Transition window for a segment: capped so neither the incoming nor the
 // outgoing clip loses more than 40 percent of its screen time to the blend.
 export function transitionWindow(span: number, prevSpan: number): number {
@@ -92,13 +133,24 @@ function drawSegment(
 ): void {
   const photo = photos[seg.photoIndex]
   if (!photo || alpha <= 0) return
+  ctx.globalAlpha = clamp(alpha, 0, 1)
+
+  if (shouldFitWithBlur(photo.width, photo.height)) {
+    // Whole photo visible over a blurred self-backdrop; no ken burns here -- the
+    // contain rect must not crop, and the backdrop supplies the visual depth.
+    ctx.drawImage(blurSourceFor(photo), 0, 0, BLUR_W, BLUR_H, dx, 0, OUT_WIDTH, OUT_HEIGHT)
+    const rect = computeContainRect(photo.width, photo.height)
+    ctx.drawImage(photo.bitmap, 0, 0, photo.width, photo.height, dx + rect.dx, rect.dy, rect.dw, rect.dh)
+    ctx.globalAlpha = 1
+    return
+  }
+
   const span = seg.end - seg.start
   const eased = easeInOutQuad(span > 0 ? clamp((time - seg.start) / span, 0, 1) : 0)
   const scale = lerp(seg.kenBurns.fromScale, seg.kenBurns.toScale, eased)
   const panX = lerp(seg.kenBurns.fromX, seg.kenBurns.toX, eased)
   const panY = lerp(seg.kenBurns.fromY, seg.kenBurns.toY, eased)
   const { sx, sy, sw, sh } = computeDrawRect(photo.width, photo.height, scale, panX, panY)
-  ctx.globalAlpha = clamp(alpha, 0, 1)
   ctx.drawImage(photo.bitmap, sx, sy, sw, sh, dx, 0, OUT_WIDTH, OUT_HEIGHT)
   ctx.globalAlpha = 1
 }

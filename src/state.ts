@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { fetchPreviewAudio } from './music/itunes'
 import type { SongResult } from './music/itunes'
 import { analyzeBeats } from './audio/beatEngine'
+import { computePeaks } from './audio/peaks'
 import { buildCutPlan } from './planner/cutPlan'
 import { exportVideo } from './export/exportVideo'
 import type { BeatAnalysis, CutSpeed, PhotoAsset } from './types'
@@ -9,6 +10,11 @@ import type { BeatAnalysis, CutSpeed, PhotoAsset } from './types'
 // Cap decoded photos to ~2x output long edge so a big drop does not exhaust memory.
 const MAX_LONG_EDGE = 2160
 const CUT_PLAN_SEED = 1
+const WAVEFORM_BUCKETS = 200
+// Matches the WaveformTrim component's minimum window; keeps clamps consistent.
+const MIN_TRIM_WINDOW_S = 3
+// Trim tweaks on the result screen re-render after the handles settle, not per drag tick.
+const TRIM_REMAKE_DEBOUNCE_MS = 700
 
 export type Step = 'song' | 'photos' | 'making' | 'result'
 export type MakingStage = 'listening' | 'cutting'
@@ -65,8 +71,15 @@ export function useProjectState() {
   // Decode progress for the current drop; null when nothing is in flight. Large or
   // numerous photos take real time to decode/downscale, and a silent wait reads as broken.
   const [photoUpload, setPhotoUpload] = useState<{ done: number; total: number } | null>(null)
-  // Segment counts per cut speed, i.e. how many photos fill the song with no repeats.
-  const [photoFit, setPhotoFit] = useState<Record<CutSpeed, number> | null>(null)
+  // Analysis products the UI needs directly: beat data for planning, waveform peaks
+  // and duration for the trim control. Null until prep resolves.
+  const [songData, setSongData] = useState<{
+    beats: BeatAnalysis
+    duration: number
+    peaks: number[]
+  } | null>(null)
+  // Selected slice of the preview; defaults to the full clip.
+  const [trim, setTrimState] = useState<{ start: number; end: number } | null>(null)
 
   // Preview fetch + beat analysis starts the moment a song is chosen and runs while
   // the user picks photos; makeVideo awaits it. Keyed by trackId to drop stale prep
@@ -82,6 +95,9 @@ export function useProjectState() {
   // Guards overlapping addPhotos calls (drop a second batch before the first finishes
   // decoding) from stomping each other's progress readout.
   const photoUploadRunRef = useRef(0)
+  // Trim mirror for makeVideo (same reason as photosRef) plus the remake debounce timer.
+  const trimRef = useRef<{ start: number; end: number } | null>(null)
+  const trimRemakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // The ref is the synchronous source of truth: React updater functions run at
   // render time, too late for handlers that immediately kick off a re-make.
@@ -100,20 +116,12 @@ export function useProjectState() {
       })(),
     }
     prepRef.current = entry
-    // Segment count is independent of photoCount (photos just cycle), so a
-    // one-photo plan per speed yields "how many photos fill this song".
     void entry.promise.then(({ audio, beats }) => {
       if (prepRef.current !== entry) return
-      const count = (cs: CutSpeed) =>
-        buildCutPlan({
-          beats,
-          photoCount: 1,
-          cutSpeed: cs,
-          trimStart: 0,
-          trimEnd: audio.duration,
-          seed: CUT_PLAN_SEED,
-        }).segments.length
-      setPhotoFit({ chill: count('chill'), normal: count('normal'), hype: count('hype') })
+      setSongData({ beats, duration: audio.duration, peaks: computePeaks(audio, WAVEFORM_BUCKETS) })
+      const full = { start: 0, end: audio.duration }
+      trimRef.current = full
+      setTrimState(full)
     }, () => {}) // rejection is reported by makeVideo, never as an unhandled rejection
     return entry
   }, [])
@@ -121,13 +129,37 @@ export function useProjectState() {
   const selectSong = useCallback((s: SongResult) => {
     setSong(s)
     setStep('photos')
-    setPhotoFit(null)
+    setSongData(null)
+    setTrimState(null)
+    trimRef.current = null
     startPrep(s)
   }, [startPrep])
 
   const changeSong = useCallback(() => {
     setStep('song')
   }, [])
+
+  const setTrim = useCallback((start: number, end: number) => {
+    const next = { start, end }
+    trimRef.current = next
+    setTrimState(next)
+  }, [])
+
+  // Segment count is independent of photoCount (photos just cycle), so a one-photo
+  // plan per speed yields "how many photos fill this slice of the song".
+  const photoFit = useMemo(() => {
+    if (!songData || !trim) return null
+    const count = (cs: CutSpeed) =>
+      buildCutPlan({
+        beats: songData.beats,
+        photoCount: 1,
+        cutSpeed: cs,
+        trimStart: trim.start,
+        trimEnd: trim.end,
+        seed: CUT_PLAN_SEED,
+      }).segments.length
+    return { chill: count('chill'), normal: count('normal'), hype: count('hype') }
+  }, [songData, trim])
 
   const addPhotos = useCallback(async (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith('image/'))
@@ -201,12 +233,17 @@ export function useProjectState() {
     try {
       setMaking({ stage: 'cutting', progress: 0, error: null })
       const currentPhotos = photosRef.current
+      // Clamp the trim against the real decoded duration; a degenerate window falls
+      // back to the full clip rather than producing an empty plan.
+      const rawTrim = trimRef.current ?? { start: 0, end: audio.duration }
+      const trimStart = Math.max(0, Math.min(rawTrim.start, audio.duration - MIN_TRIM_WINDOW_S))
+      const trimEnd = Math.min(audio.duration, Math.max(rawTrim.end, trimStart + MIN_TRIM_WINDOW_S))
       const plan = buildCutPlan({
         beats,
         photoCount: currentPhotos.length,
         cutSpeed: cutSpeedRef.current,
-        trimStart: 0,
-        trimEnd: audio.duration,
+        trimStart,
+        trimEnd,
         seed: CUT_PLAN_SEED,
       })
       const abort = new AbortController()
@@ -215,8 +252,8 @@ export function useProjectState() {
         plan,
         photos: currentPhotos.map(({ id, bitmap, width, height }) => ({ id, bitmap, width, height })),
         audio,
-        trimStart: 0,
-        trimEnd: audio.duration,
+        trimStart,
+        trimEnd,
         signal: abort.signal,
         onProgress: (progress) => {
           if (makeRunRef.current === run) setMaking({ stage: 'cutting', progress, error: null })
@@ -243,6 +280,17 @@ export function useProjectState() {
     cutSpeedRef.current = v
     if (photosRef.current.length > 0 && prepRef.current) void makeVideo()
   }, [makeVideo])
+
+  // Dragging a trim handle fires onChange per pointer move; remaking on every tick
+  // would spawn an encode per pixel. Re-render only after the handles settle.
+  const setTrimAndRemake = useCallback((start: number, end: number) => {
+    setTrim(start, end)
+    if (trimRemakeTimerRef.current) clearTimeout(trimRemakeTimerRef.current)
+    trimRemakeTimerRef.current = setTimeout(() => {
+      trimRemakeTimerRef.current = null
+      if (photosRef.current.length > 0 && prepRef.current) void makeVideo()
+    }, TRIM_REMAKE_DEBOUNCE_MS)
+  }, [setTrim, makeVideo])
 
   const reorderAndRemake = useCallback((from: number, to: number) => {
     reorderPhotos(from, to)
@@ -284,8 +332,14 @@ export function useProjectState() {
     setSong(null)
     prepRef.current = null
     setPhotoError(null)
-    setPhotoFit(null)
     setPhotoUpload(null)
+    setSongData(null)
+    setTrimState(null)
+    trimRef.current = null
+    if (trimRemakeTimerRef.current) {
+      clearTimeout(trimRemakeTimerRef.current)
+      trimRemakeTimerRef.current = null
+    }
     setCutSpeed('normal')
     cutSpeedRef.current = 'normal'
     setMaking({ stage: 'listening', progress: 0, error: null })
@@ -295,6 +349,8 @@ export function useProjectState() {
   return {
     step,
     song,
+    songData,
+    trim,
     photos,
     photoError,
     photoUpload,
@@ -307,6 +363,8 @@ export function useProjectState() {
     addPhotos,
     removePhoto,
     reorderPhotos,
+    setTrim,
+    setTrimAndRemake,
     makeVideo,
     changeCutSpeed,
     reorderAndRemake,
