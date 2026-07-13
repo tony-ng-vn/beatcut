@@ -57,15 +57,35 @@ function runEssentia(pcm: Float32Array): Promise<{ bpm: number; ticks: number[] 
   })
 }
 
+// guess() spins its own internal worker with no timeout or cancel handle of its own,
+// so a deadlock there would hang analyzeBeats forever. We cannot terminate that worker,
+// but racing a timeout lets the pipeline give up and fall through to the other detector.
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(label)), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (err) => {
+        clearTimeout(timer)
+        reject(err)
+      },
+    )
+  })
+}
+
 // web-audio-beat-detector's guess() types only expose { bpm, offset }, but at runtime it
 // also returns the unrounded tempo, which we use for a drift-free fallback grid.
 async function crossCheck(
   audio: AudioBuffer,
 ): Promise<{ bpm: number; offset: number; tempo: number } | null> {
   try {
-    return (await guess(audio)) as { bpm: number; offset: number; tempo: number }
+    const result = await withTimeout(guess(audio), WORKER_TIMEOUT_MS, 'cross-check timeout')
+    return result as { bpm: number; offset: number; tempo: number }
   } catch {
-    // guess throws on silence / no detectable beats; treat as "no cross-check".
+    // guess throws on silence / no detectable beats (or we timed out); treat as "no cross-check".
     return null
   }
 }

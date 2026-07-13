@@ -42,11 +42,16 @@ export function findDownbeatPhase(pcm: Float32Array, sampleRate: number, ticks: 
   let bestEnergy = -1
   for (let phase = 0; phase < 4; phase++) {
     let energy = 0
+    let count = 0
     for (let k = phase; k < ticks.length; k += 4) {
       energy += windowRms(low, Math.round(ticks[k] * sampleRate), half)
+      count++
     }
-    if (energy > bestEnergy) {
-      bestEnergy = energy
+    // Compare the mean per beat, not the raw sum. When tick count is not a multiple
+    // of 4, the low phases carry one extra beat; summing would bias toward them.
+    const mean = count > 0 ? energy / count : 0
+    if (mean > bestEnergy) {
+      bestEnergy = mean
       bestPhase = phase
     }
   }

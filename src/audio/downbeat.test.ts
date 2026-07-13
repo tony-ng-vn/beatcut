@@ -17,15 +17,19 @@ function addBurst(pcm: Float32Array, atSample: number, amplitude: number): void 
   }
 }
 
-// Build PCM with a burst on every tick; ticks whose index mod 4 === loudPhase are louder.
-function synthesize(ticks: number[], loudPhase: number): Float32Array {
+// Build PCM with a burst on every tick; ticks whose index mod 4 === loudPhase get
+// loudAmp, the rest get quietAmp.
+function synthesizeAmp(ticks: number[], loudPhase: number, loudAmp: number, quietAmp: number): Float32Array {
   const last = ticks[ticks.length - 1]
   const pcm = new Float32Array(Math.ceil((last + BURST_S + 0.1) * SR))
   ticks.forEach((t, k) => {
-    const amplitude = k % 4 === loudPhase ? 1 : 0.3
-    addBurst(pcm, Math.round(t * SR), amplitude)
+    addBurst(pcm, Math.round(t * SR), k % 4 === loudPhase ? loudAmp : quietAmp)
   })
   return pcm
+}
+
+function synthesize(ticks: number[], loudPhase: number): Float32Array {
+  return synthesizeAmp(ticks, loudPhase, 1, 0.3)
 }
 
 function grid(count: number, interval: number): number[] {
@@ -43,6 +47,15 @@ describe('findDownbeatPhase', () => {
   it('works at a different tempo', () => {
     const ticks = grid(24, 0.35)
     expect(findDownbeatPhase(synthesize(ticks, 2), SR, ticks)).toBe(2)
+  })
+
+  it('does not bias toward low phases when tick count is not a multiple of 4', () => {
+    // 61 ticks: phase 0 gets 16 beat terms, phases 1-3 get 15 each. With a mild
+    // contrast, summing raw energy would let phase 0's extra term outweigh the
+    // truly loud phase 2. Averaging per beat keeps the true downbeat winning.
+    const ticks = grid(61, 0.5)
+    const pcm = synthesizeAmp(ticks, 2, 1, 0.97)
+    expect(findDownbeatPhase(pcm, SR, ticks)).toBe(2)
   })
 
   it('returns 0 when there are fewer than 8 ticks', () => {
