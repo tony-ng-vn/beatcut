@@ -17,12 +17,16 @@ export interface KenBurns {
   toY: number
 }
 
+// How a segment is entered from the previous one. Rendered over a short window
+// at the segment start; 'cut' is instant.
+export type Transition = 'cut' | 'fade' | 'slide-left' | 'slide-right'
+
 export interface Segment {
   photoIndex: number
   start: number      // seconds on the OUTPUT timeline (0 = trimStart of the song)
   end: number
   kenBurns: KenBurns
-  punchScale: number // extra zoom multiplier at segment start, decaying to 1 over PUNCH_DURATION_S
+  transition: Transition
 }
 
 export interface CutPlan {

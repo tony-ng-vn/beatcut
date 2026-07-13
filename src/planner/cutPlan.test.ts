@@ -149,10 +149,19 @@ describe('buildCutPlan structure', () => {
     assertWellFormed(plan, 8)
   })
 
-  it('sets a punch scale above 1 on every segment', () => {
-    const beats = makeBeats(0.5, 17)
-    const plan = buildCutPlan(baseInput({ beats }))
-    for (const seg of plan.segments) expect(seg.punchScale).toBeGreaterThan(1)
+  it('enters the first segment with a hard cut and forces cuts on short segments', () => {
+    const beats = makeBeats(0.5, 17) // 0.5s spacing -> hype segments are sub-0.6s
+    const plan = buildCutPlan(baseInput({ beats, cutSpeed: 'hype' }))
+    expect(plan.segments[0].transition).toBe('cut')
+    for (const seg of plan.segments) expect(seg.transition).toBe('cut')
+  })
+
+  it('mixes transitions on segments long enough to carry them', () => {
+    const beats = makeBeats(1.2, 26) // 1.2s spacing, chill -> ~4.8s segments
+    const plan = buildCutPlan(baseInput({ beats, cutSpeed: 'normal', trimEnd: 30 }))
+    const kinds = new Set(plan.segments.map((s) => s.transition))
+    expect(plan.segments[0].transition).toBe('cut')
+    expect(kinds.size).toBeGreaterThan(1) // not everything hard-cuts
   })
 })
 
@@ -184,8 +193,21 @@ describe('buildCutPlan photo looping', () => {
     const first = plan.segments[0].kenBurns
     const repeat = plan.segments[2].kenBurns
     expect(first).not.toEqual(repeat)
-    const dir = (k: typeof first) => Math.sign(k.toScale - k.fromScale)
-    expect(dir(first)).not.toBe(dir(repeat)) // zoom in vs zoom out flips
+  })
+
+  it('keeps every photo centered: pans drift symmetrically through center, zooms do not pan', () => {
+    const beats = makeBeats(1.2, 26)
+    const plan = buildCutPlan(baseInput({ beats, trimEnd: 30 }))
+    for (const seg of plan.segments) {
+      const k = seg.kenBurns
+      // start and end offsets mirror each other, so the average position is dead center
+      expect(k.fromX).toBeCloseTo(-k.toX, 6)
+      expect(k.fromY).toBeCloseTo(-k.toY, 6)
+      // and the drift itself stays small
+      for (const v of [k.fromX, k.fromY, k.toX, k.toY]) {
+        expect(Math.abs(v)).toBeLessThanOrEqual(0.121)
+      }
+    }
   })
 
   it('keeps ken burns scale gentle and pan within range', () => {
@@ -195,7 +217,7 @@ describe('buildCutPlan photo looping', () => {
       const k = seg.kenBurns
       for (const s of [k.fromScale, k.toScale]) {
         expect(s).toBeGreaterThanOrEqual(1)
-        expect(s).toBeLessThanOrEqual(1.13)
+        expect(s).toBeLessThanOrEqual(1.08)
       }
       for (const p of [k.fromX, k.fromY, k.toX, k.toY]) {
         expect(p).toBeGreaterThanOrEqual(-1)

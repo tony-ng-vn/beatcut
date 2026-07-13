@@ -1,17 +1,21 @@
-import type { CutPlan, CutPlanInput, KenBurns, Segment } from '../types'
+import type { CutPlan, CutPlanInput, KenBurns, Segment, Transition } from '../types'
 import { CUT_EARLY_S } from '../constants'
 
 // No segment may be shorter than this; sub-threshold cuts get merged away.
 const MIN_SEGMENT_S = 0.25
 // Cut cadence when there are no usable beats to lock onto.
 const GRID_INTERVAL_S = 2
-// Beat-punch zoom applied at every segment start (renderer decays it).
-const PUNCH_SCALE = 1.06
-// Ken Burns zoom sits between 1.0 and 1.0 + this.
-const KB_MAX_ZOOM = 0.12
-const KB_MIN_ZOOM = 0.06
-// Pan travel as a fraction of the post-crop slack; stays well inside -1..1.
-const KB_PAN = 0.3
+// Segments shorter than this always hard-cut; a transition would eat the whole clip.
+const MIN_TRANSITION_SEGMENT_S = 0.6
+// Ken Burns zoom stays subtle; most segments do not zoom at all.
+const KB_MAX_ZOOM = 0.07
+const KB_MIN_ZOOM = 0.04
+// Fixed gentle scale for pan-only motion, so the crop has slack to travel in.
+const KB_PAN_SCALE = 1.05
+// Half-travel of a pan drift. Small and symmetric around center: the subject must
+// stay centered; on wide photos the crop slack is huge and larger values visibly
+// shove the subject off-frame.
+const KB_PAN = 0.12
 
 function mulberry32(seed: number): () => number {
   let a = seed | 0
@@ -80,22 +84,48 @@ function gridBoundaries(duration: number): number[] {
   return boundaries
 }
 
+// Most photos read as "normal": static or a gentle drift. Zooms are the seasoning,
+// not the meal, and repeats of the same photo pick a different motion by pass.
 function makeKenBurns(rng: () => number, pass: number): KenBurns {
-  const zoom = KB_MIN_ZOOM + rng() * (KB_MAX_ZOOM - KB_MIN_ZOOM)
-  // Alternate zoom direction by pass so a repeated photo never loops identically.
-  const zoomIn = pass % 2 === 0
-  const fromScale = zoomIn ? 1 : 1 + zoom
-  const toScale = zoomIn ? 1 + zoom : 1
-  const a1 = rng() * Math.PI * 2
-  const a2 = rng() * Math.PI * 2
-  return {
-    fromScale,
-    toScale,
-    fromX: Math.cos(a1) * KB_PAN,
-    fromY: Math.sin(a1) * KB_PAN,
-    toX: Math.cos(a2) * KB_PAN,
-    toY: Math.sin(a2) * KB_PAN,
+  const roll = (rng() + pass * 0.37) % 1
+  if (roll < 0.35) {
+    // static
+    return { fromScale: 1, toScale: 1, fromX: 0, fromY: 0, toX: 0, toY: 0 }
   }
+  if (roll < 0.7) {
+    // gentle drift THROUGH center: from -d to +d along a random direction, so the
+    // subject sits centered on average and never parks in a corner
+    const a = rng() * Math.PI * 2
+    const dx = Math.cos(a) * KB_PAN
+    const dy = Math.sin(a) * KB_PAN
+    return {
+      fromScale: KB_PAN_SCALE,
+      toScale: KB_PAN_SCALE,
+      fromX: -dx,
+      fromY: -dy,
+      toX: dx,
+      toY: dy,
+    }
+  }
+  // soft zoom, dead-center so the subject stays put
+  const zoom = KB_MIN_ZOOM + rng() * (KB_MAX_ZOOM - KB_MIN_ZOOM)
+  const zoomIn = roll < 0.85
+  return {
+    fromScale: zoomIn ? 1 : 1 + zoom,
+    toScale: zoomIn ? 1 + zoom : 1,
+    fromX: 0,
+    fromY: 0,
+    toX: 0,
+    toY: 0,
+  }
+}
+
+function pickTransition(rng: () => number, span: number, prevSpan: number): Transition {
+  if (span < MIN_TRANSITION_SEGMENT_S || prevSpan < MIN_TRANSITION_SEGMENT_S) return 'cut'
+  const roll = rng()
+  if (roll < 0.4) return 'cut'
+  if (roll < 0.7) return 'fade'
+  return roll < 0.85 ? 'slide-left' : 'slide-right'
 }
 
 export function buildCutPlan(input: CutPlanInput): CutPlan {
@@ -112,12 +142,14 @@ export function buildCutPlan(input: CutPlanInput): CutPlan {
   for (let i = 0; i < boundaries.length - 1; i++) {
     const rng = mulberry32(input.seed + i)
     const pass = Math.floor(i / photoCount)
+    const span = boundaries[i + 1] - boundaries[i]
+    const prevSpan = i > 0 ? boundaries[i] - boundaries[i - 1] : 0
     segments.push({
       photoIndex: i % photoCount,
       start: boundaries[i],
       end: boundaries[i + 1],
       kenBurns: makeKenBurns(rng, pass),
-      punchScale: PUNCH_SCALE,
+      transition: i === 0 ? 'cut' : pickTransition(rng, span, prevSpan),
     })
   }
 

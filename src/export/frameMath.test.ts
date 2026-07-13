@@ -8,7 +8,7 @@ function seg(start: number, end: number): Segment {
     start,
     end,
     kenBurns: { fromScale: 1, toScale: 1, fromX: 0, fromY: 0, toX: 0, toY: 0 },
-    punchScale: 1,
+    transition: 'cut' as const,
   }
 }
 
