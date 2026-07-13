@@ -221,3 +221,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.app-note-tip {
+  color: #8d8d9a;
+  background: #17171e;
+  border: 1px solid #2a2a34;
+}

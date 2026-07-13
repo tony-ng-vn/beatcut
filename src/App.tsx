@@ -50,6 +50,16 @@ export default function App() {
           <DropZone onFiles={p.addPhotos} hasContent={p.photos.length > 0} />
           {p.photoError && <p className="app-note app-note-warn">{p.photoError}</p>}
 
+          {p.photoFit && (
+            <p className="app-note app-note-tip">
+              This song fits about {p.photoFit.normal} photos with no repeats at normal speed
+              ({p.photoFit.chill} on chill, {p.photoFit.hype} on hype).
+              {p.photos.length > 0 && p.photos.length < p.photoFit.normal
+                ? ` You have ${p.photos.length}, so some will show more than once.`
+                : ''}
+            </p>
+          )}
+
           {p.photos.length > 0 && (
             <PhotoStrip
               photos={p.photos.map((ph) => ({ id: ph.id, url: ph.url }))}

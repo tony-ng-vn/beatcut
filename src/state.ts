@@ -62,6 +62,8 @@ export function useProjectState() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
   // Set when a drop's images all fail to decode, so the UI can explain the silence.
   const [photoError, setPhotoError] = useState<string | null>(null)
+  // Segment counts per cut speed, i.e. how many photos fill the song with no repeats.
+  const [photoFit, setPhotoFit] = useState<Record<CutSpeed, number> | null>(null)
 
   // Preview fetch + beat analysis starts the moment a song is chosen and runs while
   // the user picks photos; makeVideo awaits it. Keyed by trackId to drop stale prep
@@ -92,15 +94,28 @@ export function useProjectState() {
       })(),
     }
     prepRef.current = entry
-    // A rejected prep must not surface as an unhandled rejection while the user is
-    // still picking photos; makeVideo re-awaits it and reports the error there.
-    void entry.promise.catch(() => {})
+    // Segment count is independent of photoCount (photos just cycle), so a
+    // one-photo plan per speed yields "how many photos fill this song".
+    void entry.promise.then(({ audio, beats }) => {
+      if (prepRef.current !== entry) return
+      const count = (cs: CutSpeed) =>
+        buildCutPlan({
+          beats,
+          photoCount: 1,
+          cutSpeed: cs,
+          trimStart: 0,
+          trimEnd: audio.duration,
+          seed: CUT_PLAN_SEED,
+        }).segments.length
+      setPhotoFit({ chill: count('chill'), normal: count('normal'), hype: count('hype') })
+    }, () => {}) // rejection is reported by makeVideo, never as an unhandled rejection
     return entry
   }, [])
 
   const selectSong = useCallback((s: SongResult) => {
     setSong(s)
     setStep('photos')
+    setPhotoFit(null)
     startPrep(s)
   }, [startPrep])
 
@@ -251,6 +266,7 @@ export function useProjectState() {
     setSong(null)
     prepRef.current = null
     setPhotoError(null)
+    setPhotoFit(null)
     setCutSpeed('normal')
     cutSpeedRef.current = 'normal'
     setMaking({ stage: 'listening', progress: 0, error: null })
@@ -262,6 +278,7 @@ export function useProjectState() {
     song,
     photos,
     photoError,
+    photoFit,
     cutSpeed,
     making,
     videoUrl,
